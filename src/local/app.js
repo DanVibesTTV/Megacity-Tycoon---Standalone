@@ -12,6 +12,7 @@ import { squarePolygon } from '../../games/megacity/board.js';
 import { SQUARES, DISTRICTS, TYPE_NAMES } from '../../games/megacity/logic.js';
 import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
+import { mountSettings, attachStage, openSettings } from '../settings/settings.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
 const SETUP_KEY = 'megacity.setup.v1';
@@ -76,6 +77,8 @@ function renderMenu() {
         </div>
         <div class="row-actions">
           <button class="add" ${setup.players.length >= MAX_PLAYERS ? 'disabled' : ''}>+ Add player</button>
+          <span class="grow"></span>
+          <button class="settings" title="Settings (F10)">Settings</button>
           <button class="start primary">Start game</button>
         </div>
         <p class="note">Players take turns at this screen. Click the board or the buttons on the right to play.</p>
@@ -98,6 +101,7 @@ function wireMenu() {
     const row = t.closest('.player-row');
     const k = row ? Number(row.dataset.k) : -1;
     if (t.dataset.slot) return continueGame(t.dataset.slot);
+    if (t.classList.contains('settings')) return openSettings();
     if (t.dataset.mode) { setup.modeId = t.dataset.mode; saveSetup(); return renderMenu(); }
     if (t.dataset.bot != null && row) {
       const p = setup.players[k];
@@ -177,6 +181,7 @@ let presenting = false;
 function getStage() {
   if (!stage) {
     stage = new Stage($('#stage'), { panelOffsets: false, maxPixelRatio: 2 });
+    attachStage(stage); // display settings: render resolution, FPS limit
     wireBoardMouse();
   }
   return stage;
@@ -354,6 +359,7 @@ function wirePanel() {
     const b = e.target.closest('button.opt');
     if (b && !b.disabled) pick(Number(b.dataset.i));
   });
+  $('#btn-settings').onclick = () => openSettings();
   $('#btn-save').onclick = () => {
     if (!current) return;
     saves.put('manual', current.match.save());
@@ -513,6 +519,7 @@ function autosaveNow() {
 window.addEventListener('megacity:before-reload', autosaveNow);
 window.addEventListener('beforeunload', autosaveNow);
 
+await mountSettings({ button: false }); // loads and applies display settings; F10, Alt+Enter
 wireMenu();
 wirePanel();
 renderMenu();

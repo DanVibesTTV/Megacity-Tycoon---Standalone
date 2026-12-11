@@ -1,0 +1,118 @@
+// Display settings: the pure part (no DOM, no Electron), shared by the game page, the Electron
+// main process and the tests. Keys are plain and engine-neutral so a later port (e.g. Godot's
+// DisplayServer: window mode, window size, content scale, max FPS) can read the same file.
+
+export const SETTINGS_VERSION = 1;
+
+export const WINDOW_MODES = [
+  { id: 'windowed', name: 'Windowed', hint: 'A normal window with a title bar. The resolution is the window size.' },
+  { id: 'borderless', name: 'Borderless', hint: 'Fills the screen without borders. Quick to switch apps. The resolution is the render resolution.' },
+  { id: 'fullscreen', name: 'Fullscreen', hint: 'Fills the screen in fullscreen mode. The resolution is the render resolution.' },
+];
+
+export const UI_SCALES = ['auto', 0.75, 0.9, 1, 1.25, 1.5, 1.75, 2];
+export const FPS_CAPS = [30, 60, 120, 144, 240, 0]; // 0 = no cap (follows the monitor)
+
+// Common PC resolutions (physical pixels). The list offered is the ones that fit the screen,
+// plus the screen's own size.
+export const COMMON_RESOLUTIONS = [
+  [1280, 720], [1280, 800], [1366, 768], [1440, 900], [1600, 900], [1680, 1050],
+  [1920, 1080], [1920, 1200], [2560, 1080], [2560, 1440], [2560, 1600], [3440, 1440],
+  [3840, 1600], [3840, 2160], [5120, 1440], [5120, 2880],
+];
+
+export const MIN_RESOLUTION = { width: 1024, height: 600 };
+
+export const DEFAULT_SETTINGS = Object.freeze({
+  version: SETTINGS_VERSION,
+  windowMode: 'borderless',
+  resolution: null, // null = the screen's own resolution
+  uiScale: 'auto',
+  fpsCap: 60,
+});
+
+const isRes = (r) => r && Number.isFinite(r.width) && Number.isFinite(r.height)
+  && r.width >= MIN_RESOLUTION.width && r.height >= MIN_RESOLUTION.height && r.width <= 16384 && r.height <= 16384;
+
+// Cleans up whatever was stored (old versions, hand edits, garbage) into valid settings.
+export function sanitizeSettings(raw) {
+  const s = { ...DEFAULT_SETTINGS };
+  if (!raw || typeof raw !== 'object') return s;
+  if (WINDOW_MODES.some((m) => m.id === raw.windowMode)) s.windowMode = raw.windowMode;
+  if (isRes(raw.resolution)) s.resolution = { width: Math.round(raw.resolution.width), height: Math.round(raw.resolution.height) };
+  if (UI_SCALES.includes(raw.uiScale)) s.uiScale = raw.uiScale;
+  if (FPS_CAPS.includes(raw.fpsCap)) s.fpsCap = raw.fpsCap;
+  return s;
+}
+
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+export function aspectLabel(w, h) {
+  const r = w / h;
+  if (Math.abs(r - 16 / 9) < 0.02) return '16:9';
+  if (Math.abs(r - 16 / 10) < 0.02) return '16:10';
+  if (Math.abs(r - 21 / 9) < 0.06) return '21:9';
+  if (Math.abs(r - 32 / 9) < 0.02) return '32:9';
+  if (Math.abs(r - 4 / 3) < 0.02) return '4:3';
+  const g = gcd(w, h);
+  return `${w / g}:${h / g}`;
+}
+
+// Resolutions to offer for a screen of `screen` physical pixels ({ width, height }).
+// Windowed: anything that fits on the screen. Borderless/fullscreen: the window always covers
+// the screen, so only render resolutions with the screen's aspect ratio (no stretching).
+export function resolutionsFor(screen, windowMode = 'windowed') {
+  const sw = Math.round(screen.width);
+  const sh = Math.round(screen.height);
+  const screenAspect = sw / sh;
+  const list = COMMON_RESOLUTIONS
+    .map(([width, height]) => ({ width, height }))
+    .filter((r) => r.width <= sw && r.height <= sh)
+    .filter((r) => windowMode === 'windowed' || Math.abs(r.width / r.height - screenAspect) < 0.02);
+  if (windowMode !== 'windowed') {
+    // Scaled steps of the screen's own size, so odd aspect ratios still get choices.
+    for (const f of [0.5, 0.667, 0.75, 0.833]) {
+      const r = { width: Math.round(sw * f / 2) * 2, height: Math.round(sh * f / 2) * 2 };
+      if (isRes(r)) list.push(r);
+    }
+  }
+  list.push({ width: sw, height: sh });
+  const seen = new Set();
+  return list
+    .filter((r) => { const k = `${r.width}x${r.height}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => a.width * a.height - b.width * b.height || a.width - b.width)
+    .map((r) => ({ ...r, label: `${r.width} × ${r.height}`, aspect: aspectLabel(r.width, r.height), native: r.width === sw && r.height === sh }));
+}
+
+// The resolution actually used: the stored one if it is offered for this screen and mode,
+// otherwise the closest offered one that is not larger (the screen's own size when unset).
+export function effectiveResolution(settings, screen) {
+  const list = resolutionsFor(screen, settings.windowMode);
+  const want = settings.resolution;
+  const native = list[list.length - 1];
+  if (!want) return settings.windowMode === 'windowed' ? defaultWindowSize(screen, list) : native;
+  const exact = list.find((r) => r.width === want.width && r.height === want.height);
+  if (exact) return exact;
+  const fits = list.filter((r) => r.width <= want.width && r.height <= want.height);
+  return fits[fits.length - 1] ?? list[0];
+}
+
+// A first windowed size: the largest offered one that leaves room for the taskbar and title bar.
+function defaultWindowSize(screen, list) {
+  const roomy = list.filter((r) => r.width <= screen.width * 0.85 && r.height <= screen.height * 0.85);
+  return roomy[roomy.length - 1] ?? list[0];
+}
+
+// Pixel ratio for the 3D canvas so it renders at `res` physical pixels while filling a
+// viewport of cssW × cssH CSS pixels. Clamped so a tiny window can't ask for a giant canvas.
+export function renderPixelRatio(res, cssW, cssH) {
+  if (!res || !cssW || !cssH) return 1;
+  return Math.max(0.25, Math.min(4, Math.min(res.width / cssW, res.height / cssH)));
+}
+
+// UI scale: 'auto' keeps menus and panels the same share of the screen at any size, using
+// 1080 CSS pixels of height as 100%. Clamped so text stays readable in a small window.
+export function uiScaleFor(setting, cssW, cssH) {
+  if (typeof setting === 'number') return setting;
+  const s = Math.min(cssH / 1080, cssW / 1600);
+  return Math.round(Math.max(0.75, Math.min(2.5, s)) * 100) / 100;
+}
