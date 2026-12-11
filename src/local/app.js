@@ -15,6 +15,7 @@ import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
 import { Sfx } from '../../renderer/audio.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
+import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
@@ -82,6 +83,7 @@ function renderMenu() {
         <div class="row-actions">
           <button class="add" ${setup.players.length >= MAX_PLAYERS ? 'disabled' : ''}>+ Add player</button>
           <span class="grow"></span>
+          ${hasFeedbackForm() ? '<button class="feedback" title="Tell us what you think (opens in your browser)">Send feedback</button>' : ''}
           <button class="settings" title="Settings (F10)">Settings</button>
           ${isDesktopApp() ? '<button class="quit" title="Quit to desktop">Quit game</button>' : ''}
           <button class="start primary">Start game</button>
@@ -108,6 +110,7 @@ function wireMenu() {
     if (t.classList.contains('help')) return openRules(rulesFor());
     if (t.dataset.slot) return continueGame(t.dataset.slot);
     if (t.classList.contains('settings')) return openSettings();
+    if (t.classList.contains('feedback')) return openFeedback();
     if (t.classList.contains('quit')) return quitGame();
     if (t.dataset.mode) { setup.modeId = t.dataset.mode; saveSetup(); return renderMenu(); }
     if (t.dataset.bot != null && row) {
