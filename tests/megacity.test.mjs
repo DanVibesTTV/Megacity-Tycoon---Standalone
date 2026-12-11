@@ -215,8 +215,8 @@ test('timeouts take the safe option', () => {
   assert.equal(g.decision().options[g.timeoutChoice()].alias, 'end');
 });
 
-test('City Council: a side vote while play goes on; Glitch is a chat vote seated players skip', () => {
-  const g = createGame({ seats: ['red', 'blue'], rng: createRng(3) });
+test('Twitch rules (local: false): City Council side vote; Glitch is a chat vote seated players skip', () => {
+  const g = createGame({ seats: ['red', 'blue'], rng: createRng(3), rules: { local: false } });
   let opened = 0;
   let applied = 0;
   let sawGlitch = false;
@@ -247,7 +247,7 @@ test('City Council: a side vote while play goes on; Glitch is a chat vote seated
   assert.deepEqual(g.side('vote', { id: -5, index: 0 }), { events: [], log: [] });
 
   // councilVote 'turn': the old pausing vote still works.
-  const h = createGame({ seats: ['red', 'blue'], rng: createRng(3), rules: { councilVote: 'turn' } });
+  const h = createGame({ seats: ['red', 'blue'], rng: createRng(3), rules: { local: false, councilVote: 'turn' } });
   let paused = false;
   for (let k = 0; k < 4000 && h.decision() && !paused; k++) {
     if (h.decision().kind === 'council') paused = true;
@@ -266,8 +266,8 @@ test('backers arrive through side(), and bankrupt seats cannot be backed', () =>
   assert.equal(g.canBack(0), true);
 });
 
-test('backer wheel: no backers, no spin; winner gets double payday', () => {
-  const g = createGame({ seats: ['red', 'blue'], rng: createRng(9), rules: { council: false, maxRounds: 30 } });
+test('Twitch backer wheel: no backers, no spin; winner gets double payday', () => {
+  const g = createGame({ seats: ['red', 'blue'], rng: createRng(9), rules: { local: false, council: false, maxRounds: 30 } });
   let spins = 0;
   for (let k = 0; k < 3000 && g.decision(); k++) {
     const { events } = g.apply(g.botChoice());
@@ -275,7 +275,7 @@ test('backer wheel: no backers, no spin; winner gets double payday', () => {
   }
   assert.equal(spins, 0);
 
-  const h = createGame({ seats: ['red', 'blue'], rng: createRng(9), rules: { council: false, maxRounds: 30 } });
+  const h = createGame({ seats: ['red', 'blue'], rng: createRng(9), rules: { local: false, council: false, maxRounds: 30 } });
   h.setBackers([0, 5]);
   let doubled = false;
   for (let k = 0; k < 6000 && h.decision(); k++) {
@@ -414,4 +414,57 @@ test('Data tier 3 as Finance Optimization: Payday ×2, Gold rush included', () =
   assert.equal(payday({}), 400, 'Finance Optimization is the default');
   assert.equal(payday({ dataPerk: 'payday' }, true), 600);
   assert.equal(payday({ dataPerk: 'pick' }, true), 300);
+});
+
+test('local rules: Council and Glitch are seated picks by last place, no side vote', () => {
+  const g = createGame({ seats: ['red', 'blue', 'green'], rng: createRng(5), rules: { maxRounds: 15 } });
+  let councils = 0, glitches = 0, follow = 0;
+  for (let k = 0; k < 20000 && g.decision(); k++) {
+    const d = g.decision();
+    assert.ok(!d.crowd, `no crowd decisions locally (${d.kind})`);
+    assert.equal(typeof d.seat, 'number');
+    const s = g.state;
+    const nw = (x) => g.netWorth(x);
+    const alive = s.players.map((_, x) => x).filter((x) => !s.players[x].out);
+    if (d.kind === 'council') {
+      councils++;
+      assert.equal(nw(d.seat), Math.min(...alive.map(nw)), 'the council picker is in last place');
+    }
+    if (d.kind === 'glitch') {
+      glitches++;
+      const lander = s.pending.seat;
+      assert.notEqual(d.seat, lander);
+      assert.equal(nw(d.seat), Math.min(...alive.filter((x) => x !== lander).map(nw)), 'the glitch picker is the last-place rival');
+    }
+    if (['glitchTeleport', 'glitchSwap', 'glitchCoin'].includes(d.kind)) { follow++; assert.equal(d.seat, g.state.pending.seat, 'the lander makes follow-up picks'); }
+    const { log } = g.apply(g.botChoice());
+    if (d.kind === 'glitch') assert.ok(log.some((l) => / picked /.test(l) && !l.startsWith('Chat')));
+    assert.equal(g.sideVote(), null);
+  }
+  assert.ok(councils >= 5 && glitches >= 1, `councils ${councils}, glitches ${glitches}`);
+});
+
+test('local Backer Wheel spins without backers and favours the underdog', () => {
+  let spins = 0, underdog = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const g = createGame({ seats: ['red', 'blue', 'green'], rng: createRng(seed), rules: { council: false, maxRounds: 20 } });
+    for (let k = 0; k < 20000 && g.decision(); k++) {
+      const { events } = g.apply(g.botChoice());
+      for (const e of events) {
+        if (e.type !== 'wheel') continue;
+        spins++;
+        const max = Math.max(...e.tickets.map((t) => t.n));
+        assert.equal(Math.min(...e.tickets.map((t) => t.n)), 1, 'the leader holds 1 ticket');
+        if (e.tickets.find((t) => t.seat === e.winner).n === max) underdog++;
+      }
+    }
+  }
+  assert.ok(spins >= 40, `spins ${spins}`);
+  assert.ok(underdog / spins > 0.4, `underdog share ${underdog}/${spins}`);
+});
+
+test('standalone modes never rejoin bankrupt seats', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const m = JSON.parse(await readFile(new URL('../games/megacity/manifest.json', import.meta.url)));
+  for (const mode of m.modes) assert.notEqual(mode.rules.rejoin, true, mode.id);
 });
