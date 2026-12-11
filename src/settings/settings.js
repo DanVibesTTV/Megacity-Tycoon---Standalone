@@ -1,0 +1,315 @@
+// Display settings on the game page: the settings window, and applying the settings to the
+// 3D stage (render resolution, FPS cap) and to the HTML interface (UI scale).
+//
+// In the desktop app (npm run desktop) settings live in settings.json in the user's app-data
+// folder and the app switches window mode and window size. In a plain browser tab they live in
+// localStorage, "Fullscreen" uses the browser's fullscreen, and the resolution sets the render
+// resolution only (a web page can't size its own window).
+//
+// Use:
+//   import { mountSettings, openSettings, attachStage } from './src/settings/settings.js';
+//   await mountSettings();          // loads + applies settings, adds the ⚙ button, F10 / Alt+Enter
+//   attachStage(stage);             // once the Three.js Stage exists
+//   openSettings();                 // e.g. from a menu button
+//
+// The interface can size itself with the CSS variable --ui-scale (1 = designed for 1080p),
+// set on <html>. Elements with the class .ui-scaled are zoomed by it automatically.
+// Before a change that reopens the desktop window (to or from Borderless on Windows/Linux),
+// window gets a 'megacity:before-reload' event, so a running game can be autosaved.
+
+import {
+  WINDOW_MODES, UI_SCALES, FPS_CAPS, DEFAULT_SETTINGS, sanitizeSettings,
+  resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor,
+} from './display.js';
+
+const STORE_KEY = 'megacity.display.v1';
+const REVERT_SECONDS = 15;
+const desktop = typeof window !== 'undefined' ? window.megacityDesktop ?? null : null;
+
+let state = null; // { settings, screen, resolution, resolutions, platform }
+let stage = null;
+let root = null;
+let listeners = new Set();
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ── state (desktop app or browser) ──
+
+function browserScreen() {
+  const dpr = window.devicePixelRatio || 1;
+  return { width: Math.round(screen.width * dpr), height: Math.round(screen.height * dpr), scaleFactor: dpr };
+}
+
+function browserState(settings) {
+  const scr = browserScreen();
+  // A browser tab can't be borderless; it is windowed or (browser) fullscreen.
+  if (settings.windowMode === 'borderless') settings = { ...settings, windowMode: 'fullscreen' };
+  const resolutions = Object.fromEntries(WINDOW_MODES.map((m) => [m.id, resolutionsFor(scr, 'fullscreen')]));
+  return { settings, screen: scr, resolution: settings.resolution ? effectiveResolution({ ...settings, windowMode: 'fullscreen' }, scr) : null, resolutions, platform: 'browser' };
+}
+
+async function load() {
+  if (desktop) return desktop.getSettings();
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { /* blocked or corrupt */ }
+  const s = sanitizeSettings(raw);
+  if (!raw) s.windowMode = 'windowed'; // a browser tab starts as it is
+  return browserState(s);
+}
+
+async function save(settings) {
+  if (desktop) return desktop.setSettings(settings);
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* full or blocked */ }
+  const next = browserState(sanitizeSettings(settings));
+  await browserWindowMode(next.settings.windowMode);
+  return next;
+}
+
+async function browserWindowMode(mode) {
+  try {
+    if (mode === 'fullscreen' && !document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (mode === 'windowed' && document.fullscreenElement) await document.exitFullscreen();
+  } catch { /* needs a click; the next click on Apply will do it */ }
+}
+
+// ── applying ──
+
+function apply() {
+  if (!state) return;
+  const ui = uiScaleFor(state.settings.uiScale, window.innerWidth, window.innerHeight);
+  document.documentElement.style.setProperty('--ui-scale', String(ui));
+  document.documentElement.dataset.windowMode = state.settings.windowMode;
+  if (stage) {
+    stage.setFpsCap?.(state.settings.fpsCap);
+    stage.setPixelRatioRule?.(() => {
+      const dpr = window.devicePixelRatio || 1;
+      // Windowed desktop app: the window already is the chosen size, so render it 1:1.
+      if (!state.resolution || (desktop && state.settings.windowMode === 'windowed')) return dpr;
+      return renderPixelRatio(state.resolution, window.innerWidth, window.innerHeight);
+    });
+  }
+  for (const fn of listeners) fn(state);
+}
+
+async function commit(settings) {
+  const reopens = desktop && state.platform !== 'darwin' && (settings.windowMode === 'borderless') !== (state.settings.windowMode === 'borderless');
+  if (reopens) window.dispatchEvent(new Event('megacity:before-reload'));
+  state = await save(settings);
+  apply();
+}
+
+// ── public API ──
+
+export async function mountSettings({ button = true, hotkeys = true } = {}) {
+  if (state) return getSettings();
+  ensureStyles();
+  state = await load();
+  apply();
+  window.addEventListener('resize', apply);
+  desktop?.onSettingsChanged?.((s) => { state = s; apply(); render(); });
+  if (!desktop) document.addEventListener('fullscreenchange', () => {
+    const mode = document.fullscreenElement ? 'fullscreen' : 'windowed';
+    if (mode !== state.settings.windowMode) save({ ...state.settings, windowMode: mode }).then((s) => { state = s; apply(); render(); });
+  });
+  if (button) {
+    const b = document.createElement('button');
+    b.id = 'settings-button';
+    b.className = 'ui-scaled';
+    b.title = 'Settings (F10)';
+    b.setAttribute('aria-label', 'Settings');
+    b.textContent = '⚙';
+    b.addEventListener('click', () => openSettings());
+    document.body.append(b);
+  }
+  if (hotkeys) {
+    // Capture phase, so these keys (and any key while the settings window is open) never
+    // reach the game's own shortcuts.
+    window.addEventListener('keydown', (e) => {
+      let handled = true;
+      if (e.key === 'F10') root ? closeSettings() : openSettings();
+      else if ((e.key === 'Enter' && e.altKey) || e.key === 'F11') {
+        // Alt+Enter / F11: fullscreen ⇄ windowed, as in most PC games.
+        commit({ ...state.settings, windowMode: state.settings.windowMode === 'windowed' ? 'fullscreen' : 'windowed' }).then(render);
+      } else if (e.key === 'Escape' && root) closeSettings();
+      else handled = false;
+      if (handled) e.preventDefault();
+      if (handled || root) e.stopImmediatePropagation();
+    }, true);
+  }
+  return getSettings();
+}
+
+export function attachStage(s) { stage = s; apply(); }
+export function getSettings() { return state ? { ...state.settings } : { ...DEFAULT_SETTINGS }; }
+export function onSettingsChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export const isDesktopApp = () => !!desktop;
+
+// ── settings window ──
+
+let draft = null;
+let revert = null; // { previous, deadline, timer }
+
+export function openSettings() {
+  if (!state) return;
+  draft = { ...state.settings };
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'settings';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', 'Settings');
+    root.addEventListener('click', onClick);
+    root.addEventListener('change', onChange);
+    document.body.append(root);
+  }
+  render();
+  (root.querySelector('.settings-mode.on') ?? root.querySelector('button'))?.focus();
+}
+
+export function closeSettings() {
+  if (revert) return; // answer the keep/revert question first
+  root?.remove();
+  root = null;
+  draft = null;
+}
+
+function resolutionOptions() {
+  const list = state.resolutions[draft.windowMode] ?? [];
+  const cur = desktop ? effectiveResolution(draft, state.screen) : (draft.resolution ? effectiveResolution({ ...draft, windowMode: 'fullscreen' }, state.screen) : null);
+  const opts = desktop ? [] : [`<option value="" ${cur ? '' : 'selected'}>Match the window</option>`];
+  for (const r of [...list].reverse()) {
+    const sel = cur && r.width === cur.width && r.height === cur.height;
+    opts.push(`<option value="${r.width}x${r.height}" ${sel ? 'selected' : ''}>${esc(r.label)}  (${esc(r.aspect)})${r.native ? ' · screen' : ''}</option>`);
+  }
+  return opts.join('');
+}
+
+function render() {
+  if (!root || !draft) return;
+  const modes = desktop ? WINDOW_MODES : WINDOW_MODES.filter((m) => m.id !== 'borderless');
+  const modeHint = desktop ? WINDOW_MODES.find((m) => m.id === draft.windowMode)?.hint ?? ''
+    : draft.windowMode === 'windowed' ? 'Plays inside the browser tab.' : 'Uses the browser\'s fullscreen. Esc leaves it.';
+  const resHint = desktop
+    ? (draft.windowMode === 'windowed' ? 'Window size in screen pixels.' : 'Rendered at this resolution, then scaled to fill the screen. Lower is faster.')
+    : 'In a browser tab the window size is the browser\'s. This sets the render resolution. Use the desktop app for real window sizes.';
+  const changed = JSON.stringify(draft) !== JSON.stringify(state.settings);
+  const left = revert ? Math.max(0, Math.ceil((revert.deadline - Date.now()) / 1000)) : 0;
+  root.innerHTML = `
+    <div class="settings-card ui-scaled">
+      <header><h2>Settings</h2><button class="settings-x" data-act="close" title="Close (Esc)" aria-label="Close">✕</button></header>
+      <section>
+        <h3>Display</h3>
+        <div class="settings-row"><span>Window mode</span>
+          <div class="settings-modes" role="radiogroup" aria-label="Window mode">
+            ${modes.map((m) => `<button role="radio" aria-checked="${draft.windowMode === m.id}" class="settings-mode${draft.windowMode === m.id ? ' on' : ''}" data-mode="${m.id}">${esc(m.name)}</button>`).join('')}
+          </div>
+        </div>
+        <p class="settings-hint">${esc(modeHint)}</p>
+        <label class="settings-row"><span>${desktop && draft.windowMode === 'windowed' ? 'Resolution' : 'Render resolution'}</span>
+          <select data-set="resolution">${resolutionOptions()}</select>
+        </label>
+        <p class="settings-hint">${esc(resHint)}</p>
+        <label class="settings-row"><span>Interface size</span>
+          <select data-set="uiScale">${UI_SCALES.map((v) => `<option value="${v}" ${draft.uiScale === v ? 'selected' : ''}>${v === 'auto' ? `Automatic (${Math.round(uiScaleFor('auto', innerWidth, innerHeight) * 100)}%)` : `${Math.round(v * 100)}%`}</option>`).join('')}</select>
+        </label>
+        <label class="settings-row"><span>Frame rate limit</span>
+          <select data-set="fpsCap">${FPS_CAPS.map((v) => `<option value="${v}" ${draft.fpsCap === v ? 'selected' : ''}>${v ? `${v} FPS` : 'Unlimited'}</option>`).join('')}</select>
+        </label>
+        <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen</p>
+      </section>
+      ${revert ? `
+      <div class="settings-confirm" role="alertdialog">
+        <b>Keep these display settings?</b> Going back in <span class="settings-left">${left}</span> s.
+        <span><button data-act="revert">Go back</button><button class="primary" data-act="keep">Keep</button></span>
+      </div>` : `
+      <footer>
+        <button data-act="defaults">Defaults</button>
+        ${desktop ? '<button data-act="quit">Quit game</button>' : ''}
+        <span class="grow"></span>
+        <button data-act="close">${changed ? 'Cancel' : 'Close'}</button>
+        <button class="primary" data-act="apply" ${changed ? '' : 'disabled'}>Apply</button>
+      </footer>`}
+    </div>`;
+}
+
+function onChange(e) {
+  const key = e.target.dataset.set;
+  if (!key) return;
+  const v = e.target.value;
+  if (key === 'resolution') {
+    const m = /^(\d+)x(\d+)$/.exec(v);
+    draft.resolution = m ? { width: +m[1], height: +m[2] } : null;
+  } else if (key === 'uiScale') draft.uiScale = v === 'auto' ? 'auto' : Number(v);
+  else if (key === 'fpsCap') draft.fpsCap = Number(v);
+  render();
+}
+
+async function onClick(e) {
+  if (e.target === root) { closeSettings(); return; } // click outside the card
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.dataset.mode) {
+    draft.windowMode = btn.dataset.mode;
+    // Keep the chosen resolution if the new mode offers it; otherwise fall back to the closest one.
+    if (desktop && draft.resolution) draft.resolution = effectiveResolution(draft, state.screen);
+    draft.resolution = draft.resolution && { width: draft.resolution.width, height: draft.resolution.height };
+    render();
+    return;
+  }
+  switch (btn.dataset.act) {
+    case 'close': closeSettings(); break;
+    case 'defaults': draft = { ...DEFAULT_SETTINGS, windowMode: desktop ? DEFAULT_SETTINGS.windowMode : 'windowed' }; render(); break;
+    case 'quit': desktop?.quit(); break;
+    case 'apply': {
+      const previous = { ...state.settings };
+      const displayChanged = previous.windowMode !== draft.windowMode || JSON.stringify(previous.resolution) !== JSON.stringify(draft.resolution);
+      await commit({ ...draft });
+      draft = { ...state.settings };
+      if (displayChanged && desktop && root) startRevert(previous);
+      render();
+      break;
+    }
+    case 'keep': stopRevert(); render(); break;
+    case 'revert': {
+      const previous = revert.previous;
+      stopRevert();
+      await commit(previous);
+      draft = { ...state.settings };
+      render();
+      break;
+    }
+  }
+}
+
+// After a window mode or resolution change: go back on its own unless the player confirms,
+// in case the new picture can't be seen.
+function startRevert(previous) {
+  revert = { previous, deadline: Date.now() + REVERT_SECONDS * 1000 };
+  revert.timer = setInterval(async () => {
+    if (Date.now() < revert.deadline) {
+      // Only the number changes: re-rendering the buttons would swallow a click in progress.
+      const el = root?.querySelector('.settings-left');
+      if (el) el.textContent = String(Math.ceil((revert.deadline - Date.now()) / 1000));
+      return;
+    }
+    const prev = revert.previous;
+    stopRevert();
+    await commit(prev);
+    draft = { ...state.settings };
+    render();
+  }, 250);
+}
+
+function stopRevert() {
+  if (revert) clearInterval(revert.timer);
+  revert = null;
+}
+
+function ensureStyles() {
+  if (document.getElementById('settings-css')) return;
+  const link = document.createElement('link');
+  link.id = 'settings-css';
+  link.rel = 'stylesheet';
+  link.href = new URL('./settings.css', import.meta.url).href;
+  document.head.append(link);
+}

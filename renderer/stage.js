@@ -118,6 +118,9 @@ export class Stage {
     // Only the height changed while typing → the keyboard opened or closed.
     if (isTyping() && this.width === w && this.height) { this.resizePending = true; return; }
     this.resizePending = false;
+    // Display settings can choose the render resolution (src/settings/): a rule that maps the
+    // stage's CSS size to a pixel ratio, so e.g. 1280×720 is rendered and scaled up to fill.
+    if (this.pixelRatioRule) this.renderer.setPixelRatio(this.pixelRatioRule(w, h));
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -127,6 +130,19 @@ export class Stage {
     this.camera.updateProjectionMatrix();
     if (this.frameArgs) this.frame(...this.frameArgs);
     else if (this.viewArgs) this.view(this.viewArgs);
+    this.invalidate();
+  }
+
+  // rule: (cssWidth, cssHeight) => pixel ratio, or null to keep the current ratio.
+  setPixelRatioRule(rule) {
+    this.pixelRatioRule = rule;
+    this.width = null; // force the next resize through
+    this.resize();
+  }
+
+  // Frames per second at most; 0 = no cap (as fast as the monitor refreshes).
+  setFpsCap(fps) {
+    this.minFrameMs = fps > 0 ? 1000 / fps : 0;
     this.invalidate();
   }
 

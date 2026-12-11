@@ -1,0 +1,181 @@
+// Megacity Tycoon desktop app (Electron main process).
+// Owns the game window and its display settings: window mode (windowed, borderless, fullscreen),
+// resolution and the rest of settings.json in the user's app-data folder. The game page talks to
+// it through the small bridge in preload.cjs (window.megacityDesktop).
+//
+// Run: npm run desktop
+
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, screen } from 'electron';
+import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { dirname, join, normalize, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { sanitizeSettings, effectiveResolution, resolutionsFor } from '../src/settings/display.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = normalize(join(here, '..'));
+const isMac = process.platform === 'darwin';
+const ENTRY = 'app://game/index.html';
+
+// The game's ES modules, import map and fetch() calls need a real origin, not file://.
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+]);
+
+// ── settings.json ──
+
+const settingsFile = () => join(app.getPath('userData'), 'settings.json');
+
+function loadSettings() {
+  try { return sanitizeSettings(JSON.parse(readFileSync(settingsFile(), 'utf8'))); } catch { return sanitizeSettings(null); }
+}
+
+function saveSettings(s) {
+  try {
+    mkdirSync(dirname(settingsFile()), { recursive: true });
+    const tmp = settingsFile() + '.tmp';
+    writeFileSync(tmp, JSON.stringify(s, null, 2));
+    renameSync(tmp, settingsFile()); // never leaves a half-written file behind
+  } catch (err) {
+    console.error('Could not save settings:', err);
+  }
+}
+
+let settings;
+let win = null;
+let frameless = false;
+
+// ── window ──
+
+function currentDisplay() {
+  return win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+}
+
+// Screen size in physical pixels (what players know as "resolution").
+function screenInfo(display = currentDisplay()) {
+  const sf = display.scaleFactor || 1;
+  return { width: Math.round(display.size.width * sf), height: Math.round(display.size.height * sf), scaleFactor: sf };
+}
+
+// macOS has its own borderless mode (simple fullscreen), so only Windows/Linux need a frameless
+// window, and a window's frame can only be chosen when it is created.
+const wantsFrameless = (mode) => !isMac && mode === 'borderless';
+
+function createWindow() {
+  frameless = wantsFrameless(settings.windowMode);
+  const res = effectiveResolution(settings, screenInfo());
+  const sf = screenInfo().scaleFactor;
+  const w = new BrowserWindow({
+    width: Math.round(res.width / sf),
+    height: Math.round(res.height / sf),
+    useContentSize: true,
+    minWidth: 960,
+    minHeight: 560,
+    frame: !frameless,
+    show: false,
+    backgroundColor: '#120f1a',
+    title: 'Megacity Tycoon',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(here, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  win = w;
+  w.once('ready-to-show', () => { applyWindowMode(); w.show(); w.focus(); });
+  // The OS can take a window out of fullscreen (macOS green button, Esc in some setups).
+  w.on('leave-full-screen', () => {
+    if (win === w && settings.windowMode === 'fullscreen' && !applying) setSettings({ ...settings, windowMode: 'windowed' }, { notify: true });
+  });
+  w.on('closed', () => { if (win === w) win = null; });
+  // Links in rules pages open in the browser, never inside the game window.
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.loadURL(ENTRY);
+}
+
+let applying = false;
+
+function applyWindowMode() {
+  if (!win) return;
+  applying = true;
+  try {
+    const display = currentDisplay();
+    const info = screenInfo(display);
+    const res = effectiveResolution(settings, info);
+    if (settings.windowMode === 'fullscreen') {
+      if (isMac) win.setSimpleFullScreen(false);
+      win.setFullScreen(true);
+    } else if (settings.windowMode === 'borderless') {
+      win.setFullScreen(false);
+      if (isMac) win.setSimpleFullScreen(true);
+      else { win.setResizable(false); win.setBounds(display.bounds); }
+    } else {
+      win.setFullScreen(false);
+      if (isMac) win.setSimpleFullScreen(false);
+      win.setResizable(true);
+      // Resolution is in physical pixels; Electron sizes windows in DIPs.
+      const w = Math.min(Math.round(res.width / info.scaleFactor), display.workArea.width);
+      const h = Math.min(Math.round(res.height / info.scaleFactor), display.workArea.height);
+      win.setContentSize(w, h);
+      win.center();
+    }
+  } finally {
+    setTimeout(() => { applying = false; }, 500);
+  }
+}
+
+// Moves the page to a new window (keeping its size and place) when the frame has to change.
+function rebuildWindow() {
+  const old = win;
+  createWindow();
+  old?.destroy();
+}
+
+function state() {
+  const info = screenInfo();
+  return {
+    settings,
+    screen: info,
+    resolution: effectiveResolution(settings, info),
+    resolutions: Object.fromEntries(['windowed', 'borderless', 'fullscreen'].map((m) => [m, resolutionsFor(info, m)])),
+    platform: process.platform,
+  };
+}
+
+function setSettings(raw, { notify = false } = {}) {
+  const next = sanitizeSettings(raw);
+  const modeChanged = next.windowMode !== settings.windowMode || JSON.stringify(next.resolution) !== JSON.stringify(settings.resolution);
+  settings = next;
+  saveSettings(settings);
+  if (wantsFrameless(settings.windowMode) !== frameless) rebuildWindow();
+  else if (modeChanged) applyWindowMode();
+  if (notify) win?.webContents.send('settings:changed', state());
+  return state();
+}
+
+// ── IPC (see preload.cjs) ──
+
+ipcMain.handle('settings:get', () => state());
+ipcMain.handle('settings:set', (_e, raw) => setSettings(raw));
+ipcMain.handle('app:quit', () => app.quit());
+
+// ── app ──
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  // Serves the repository's files for app://game/… (read-only, never outside the game folder).
+  protocol.handle('app', (req) => {
+    const path = decodeURIComponent(new URL(req.url).pathname);
+    const file = normalize(join(root, path));
+    if (file !== root && !file.startsWith(root + sep)) return new Response('forbidden', { status: 403 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+  settings = loadSettings();
+  createWindow();
+  screen.on('display-metrics-changed', () => { if (settings.windowMode !== 'windowed') applyWindowMode(); });
+  app.on('activate', () => { if (!win) createWindow(); });
+});
+
+app.on('window-all-closed', () => app.quit());
