@@ -163,7 +163,7 @@ function makePawn(color) {
   dome.position.y = 0.54;
   body.add(pedestal, rim, cube, dome);
   body.position.y = TOP;
-  body.scale.setScalar(1.3); // big enough to spot on a stream
+  body.scale.setScalar(1.3); // big enough to spot across the board
   const shadow = blobShadow(0.7);
   shadow.position.y = TOP + 0.004;
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.86, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
@@ -238,7 +238,7 @@ function drawPanel(cv, state, rules, active) {
   const top = active ? 336 : 210;
   const lines = (state.effects ?? []).map((e) => (EFFECT_TEXT[e.kind] ?? e.kind)
     .replace('{type}', TYPE_NAMES[e.type] ?? '').replace('{district}', DISTRICTS[e.district]?.name ?? ''));
-  if (state.sideVote) lines.push('City Council vote open — !vote');
+  if (state.sideVote) lines.push('City Council vote open');
   g.font = '700 50px "Inter", "Segoe UI", system-ui, sans-serif';
   g.font = '700 46px "Inter", "Segoe UI", system-ui, sans-serif';
   lines.slice(0, active ? 4 : 5).forEach((t, n) => {
@@ -497,7 +497,7 @@ export function createRenderer(stage, { seats }) {
     }, ease.inOut);
   }
 
-  // Chat called heads or tails; the coin flies up spinning and lands on what the game rolled.
+  // The glitched player called heads or tails; the coin flies up spinning and lands on what the game rolled.
   async function flipCoin(e) {
     const call = e.call === 1 ? 'TAILS' : 'HEADS';
     const result = e.flip === 1 ? 'TAILS' : 'HEADS';
@@ -505,7 +505,7 @@ export function createRenderer(stage, { seats }) {
     const base = new THREE.Vector3(0, TOP + 0.07, -0.85);
     coin.position.copy(base);
     root.add(coin);
-    const callTag = textSprite(`Chat calls ${call}`, NEON_B, { size: 0.6 });
+    const callTag = textSprite(`${seats[e.seat]?.name ?? 'Player'} calls ${call}`, NEON_B, { size: 0.6 });
     callTag.position.copy(base).add(new THREE.Vector3(0, 2.1, 0));
     stage.scene.add(callTag);
     stage.invalidate();

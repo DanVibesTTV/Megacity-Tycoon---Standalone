@@ -160,7 +160,7 @@ function drawProperty(g, q, pts, P, k) {
   g.rotate(th);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  // square number (big, for !build 12) near the band
+  // square number (big, easy to find on the board) near the band
   g.fillStyle = '#f4f1ea';
   g.font = `800 ${k * 0.5}px "Inter", "Segoe UI", system-ui, sans-serif`;
   g.fillText(String(q.i), 0, s * k * 0.62);
@@ -208,7 +208,7 @@ export function drawTypeIcon(g, type, x, y, size) {
 }
 
 const CORNER_TEXT = {
-  payday: ['PAYDAY', 'UPLINK'], blackmarket: ['BLACK', 'MARKET'], detention: ['DETENTION', 'GRID'], glitch: ['GLITCH', 'chat votes'],
+  payday: ['PAYDAY', 'UPLINK'], blackmarket: ['BLACK', 'MARKET'], detention: ['DETENTION', 'GRID'], glitch: ['GLITCH', 'rival picks'],
   lounge: ['ROOFTOP', 'LOUNGE'], directive: ['CORP', 'DIRECTIVE'], sweep: ['SECURITY', 'SWEEP'], levy: ['CITY LEVY', '+ permits'],
 };
 const CORNER_COLOR = { payday: '#3ddc84', blackmarket: '#f59e0b', detention: '#94a3b8', glitch: '#e879f9', lounge: '#22d3ee', directive: '#60a5fa', sweep: '#f87171', levy: '#facc15' };

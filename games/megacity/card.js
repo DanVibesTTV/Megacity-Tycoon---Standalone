@@ -233,7 +233,7 @@ export function createCards(stage, { colors, names }) {
   function effectCard(deck, text, who) {
     const d = DECKS[deck];
     const [title, ...rest] = String(text).split(':');
-    return `<header><div><div class="name">${esc(d.name)}</div><div class="sub">${deck === 'glitch' ? 'chat picked' : deck === 'council' ? 'chat voted' : 'card drawn'}</div></div><img src="${cornerIcon(d.icon, d.color)}" alt=""></header>
+    return `<header><div><div class="name">${esc(d.name)}</div><div class="sub">${deck === 'glitch' ? 'picked by a rival' : deck === 'council' ? 'council event' : 'card drawn'}</div></div><img src="${cornerIcon(d.icon, d.color)}" alt=""></header>
       <div class="effect"><div class="title">${esc(title.trim())}</div>${rest.length ? `<div class="what">${esc(rest.join(':').trim())}</div>` : ''}<div class="who">${who}</div></div>`;
   }
   const EVERYONE = new Set(['stimulus', 'audit', 'zoning', 'merger', 'boom']);
