@@ -22,16 +22,6 @@
     { "id": "orange", "name": "Orange", "color": "#ff8a3d" },
     { "id": "yellow", "name": "Yellow", "color": "#ffcf5a" }
   ],
-  "commands": [
-    { "cmd": "!roll", "help": "roll the dice on your turn" },
-    { "cmd": "!1 … !5", "help": "pick an option (buy, pass, build, end turn …)" },
-    { "cmd": "!build <square>", "help": "build an apartment on that square" },
-    { "cmd": "!upgrade <type>", "help": "buy the next tier: food, cyber, data or transit" },
-    { "cmd": "!sell <square>", "help": "sell a property or apartment to the bank" },
-    { "cmd": "!bg rules", "help": "show the rules on stream; !next, !previous, !close (mods)" },
-    { "cmd": "!bg save", "help": "save the game to continue later (mods)" },
-    { "cmd": "!bg resume", "help": "list and continue saved games (mods)" }
-  ],
   "modes": [
     {
       "id": "quick",
@@ -57,7 +47,7 @@
     "trading": "exchange"
   },
   "howTo": [
-    "Type !roll on your turn, then !1 to buy the property you land on or !2 to pass.",
+    "Click Roll (or press Space) on your turn, then click the square you land on to buy it, or Pass.",
     "Own all 4 properties of a district plus its district permit (City Levy, square 35) to build apartment towers.",
     "Or collect one type across districts (Food, Cybernetics, Data, Transit) to unlock tiers that boost every property of that type.",
     "Pay a rival's fee, then take the property over for 2× its price. The player in last place picks the city's events."
