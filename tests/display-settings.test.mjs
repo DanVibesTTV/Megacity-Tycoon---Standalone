@@ -10,10 +10,18 @@ const uw = { width: 3440, height: 1440 };
 test('sanitizeSettings falls back to defaults for missing or bad values', () => {
   assert.deepEqual(sanitizeSettings(null), { ...DEFAULT_SETTINGS });
   assert.deepEqual(sanitizeSettings('junk'), { ...DEFAULT_SETTINGS });
-  const s = sanitizeSettings({ windowMode: 'exclusive', resolution: { width: 10, height: 10 }, uiScale: 7, fpsCap: 59 });
+  const s = sanitizeSettings({ windowMode: 'exclusive', resolution: { width: 10, height: 10 }, uiScale: 7, fpsCap: 59, sfxVolume: 'loud', muted: 'yes' });
   assert.deepEqual(s, { ...DEFAULT_SETTINGS });
   const ok = sanitizeSettings({ windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144 });
-  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144 });
+  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144, sfxVolume: 0.8, muted: false });
+});
+
+test('sanitizeSettings keeps the volume between 0 and 1 and the mute flag', () => {
+  assert.equal(sanitizeSettings({ sfxVolume: 0.456 }).sfxVolume, 0.46);
+  assert.equal(sanitizeSettings({ sfxVolume: 3 }).sfxVolume, 1);
+  assert.equal(sanitizeSettings({ sfxVolume: -1 }).sfxVolume, 0);
+  assert.equal(sanitizeSettings({ sfxVolume: 0 }).sfxVolume, 0);
+  assert.equal(sanitizeSettings({ muted: true }).muted, true);
 });
 
 test('windowed lists every common size that fits, the screen size last', () => {

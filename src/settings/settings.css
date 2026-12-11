@@ -46,3 +46,9 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
 }
 .settings-confirm > span { margin-left: auto; display: flex; gap: 8px; }
+.settings-volume { display: flex; align-items: center; gap: 12px; }
+.settings-volume input[type=range] { flex: 1; accent-color: #e879f9; cursor: pointer; }
+.settings-volume input.muted { opacity: .45; }
+.settings-volume output { width: 44px; text-align: right; color: #efeaf7; font-variant-numeric: tabular-nums; }
+.settings-check input { accent-color: #e879f9; width: 16px; height: 16px; vertical-align: -3px; margin: 0 6px 0 0; cursor: pointer; }
+.settings-card input:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }

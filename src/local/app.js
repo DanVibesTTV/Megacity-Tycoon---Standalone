@@ -12,7 +12,8 @@ import { squarePolygon } from '../../games/megacity/board.js';
 import { SQUARES, DISTRICTS, TYPE_NAMES } from '../../games/megacity/logic.js';
 import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
-import { mountSettings, attachStage, openSettings } from '../settings/settings.js';
+import { Sfx } from '../../renderer/audio.js';
+import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
 const SETUP_KEY = 'megacity.setup.v1';
@@ -79,6 +80,7 @@ function renderMenu() {
           <button class="add" ${setup.players.length >= MAX_PLAYERS ? 'disabled' : ''}>+ Add player</button>
           <span class="grow"></span>
           <button class="settings" title="Settings (F10)">Settings</button>
+          ${isDesktopApp() ? '<button class="quit" title="Quit to desktop">Quit game</button>' : ''}
           <button class="start primary">Start game</button>
         </div>
         <p class="note">Players take turns at this screen. Click the board or the buttons on the right to play.</p>
@@ -102,6 +104,7 @@ function wireMenu() {
     const k = row ? Number(row.dataset.k) : -1;
     if (t.dataset.slot) return continueGame(t.dataset.slot);
     if (t.classList.contains('settings')) return openSettings();
+    if (t.classList.contains('quit')) return quitGame();
     if (t.dataset.mode) { setup.modeId = t.dataset.mode; saveSetup(); return renderMenu(); }
     if (t.dataset.bot != null && row) {
       const p = setup.players[k];
@@ -181,6 +184,7 @@ let presenting = false;
 function getStage() {
   if (!stage) {
     stage = new Stage($('#stage'), { panelOffsets: false, maxPixelRatio: 2 });
+    stage.sfx = sfx;
     attachStage(stage); // display settings: render resolution, FPS limit
     wireBoardMouse();
   }
@@ -281,6 +285,7 @@ function finish(token) {
     <div class="row-actions"><button class="again primary">Play again</button><button class="to-menu">Main menu</button></div>
   </div>`;
   w.hidden = false;
+  sfx.play('win');
   $('.again', w).onclick = () => { w.hidden = true; play(Match.create({ players: match.players, modeId: match.modeId })); };
   $('.to-menu', w).onclick = () => toMenu();
 }
@@ -517,9 +522,29 @@ function autosaveNow() {
   if (current && current.match.decision()) saves.put('auto', current.match.save());
 }
 window.addEventListener('megacity:before-reload', autosaveNow);
+window.addEventListener('megacity:before-quit', autosaveNow);
 window.addEventListener('beforeunload', autosaveNow);
 
+// Desktop app only (a browser tab can't close itself, so the button isn't shown there).
+function quitGame() {
+  autosaveNow();
+  window.megacityDesktop?.quit();
+}
+
+// ── Sound ──
+
+// Sound effects are synthesized in code (renderer/audio.js): no audio files, so they work
+// offline and in the packaged app. Volume and mute come from the settings.
+const sfx = new Sfx({ volume: 0.8, muted: false });
+function applySound(s) {
+  sfx.setVolume(s.sfxVolume);
+  sfx.muted = s.muted;
+}
+onSettingsChange((st) => applySound(st.settings));
+window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
+
 await mountSettings({ button: false }); // loads and applies display settings; F10, Alt+Enter
+applySound(getSettings());
 wireMenu();
 wirePanel();
 renderMenu();
