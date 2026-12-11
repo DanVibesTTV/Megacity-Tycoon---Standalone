@@ -4,8 +4,8 @@ A standalone PC version of **Megacity Tycoon**, the neon city-building board gam
 [Twitch-Board-Games](https://github.com/DanVibesTTV/Twitch-Board-Games), made to be played with the
 mouse, without Twitch.
 
-This first version is the seed: the original game's rules, board, cards and 3D renderer, copied
-unchanged, with Three.js bundled so it runs offline. The local game loop and mouse controls come next.
+The original game's rules, board, cards and 3D renderer, with Three.js bundled so it runs offline,
+driven by a small local game loop: 2 to 6 players on one PC, any of them bots.
 
 ## Run it
 
@@ -17,7 +17,20 @@ npm test           # rules tests
 npm run sim        # balance simulation: thousands of seeded bot games
 ```
 
-For now the page shows four bots playing a Quick game.
+## How to play
+
+Pick a mode (Quick, Full or Classic), set up 2 to 6 players (each Human or Bot, click the colour
+dot to change colour) and press **Start game**. Players take turns at the same screen.
+
+- **Click the board.** Highlighted squares can be clicked: the one you landed on to buy it, your
+  own squares in your build phase to build an apartment or sell (a small menu opens when a square
+  offers more than one action), and squares in pick steps (where to build, what to sell, trades).
+  Hover any square to see its district, type, price and owner.
+- **Or click a button** in the side panel. Keys `1`–`9` pick the numbered buttons; `Space` or
+  `Enter` rolls the dice.
+- **Saving:** the game autosaves every round. **Save** keeps a separate copy; **Menu** returns to
+  the main menu and keeps the game, and **Continue** on the main menu picks either one up again.
+- **Bots:** the top-right button switches bots between slow (easy to follow) and fast.
 
 ### Desktop app
 
@@ -31,7 +44,7 @@ npm run desktop    # opens the game in its own window
 
 ### Display settings
 
-Open them with the ⚙ button or **F10**. **Alt+Enter** or **F11** switches between fullscreen and windowed.
+Open them with **Settings** (main menu or the game panel) or **F10**. **Alt+Enter** or **F11** switches between fullscreen and windowed.
 
 | Setting | Desktop app | Browser tab |
 |---|---|---|
@@ -63,7 +76,10 @@ The paths match the original repository, so changes there are easy to compare an
 | `desktop/` | Electron app: window, window modes, `settings.json` (`main.js`), page bridge (`preload.cjs`) |
 | `src/settings/` | display settings: rules (`display.js`, tested in Node), settings window (`settings.js`, `settings.css`) |
 | `vendor/three/` | Three.js r170 (MIT), bundled for offline play |
-| `tests/` | Megacity rules tests |
+| `src/local/match.js` | local game loop: turns, bots, saves (no DOM, tested in Node) |
+| `src/local/saves.js` | autosave and manual save slots (localStorage) |
+| `src/local/app.js`, `app.css`, `index.html` | setup screen, side panel and mouse controls |
+| `tests/` | Megacity rules tests and the local loop's tests |
 | `tools/sim-megacity.mjs` | bot balance simulator |
 | `tools/serve.mjs` | tiny static server (ES modules don't load from `file://`) |
 

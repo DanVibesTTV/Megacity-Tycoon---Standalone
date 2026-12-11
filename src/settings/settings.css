@@ -45,4 +45,4 @@
   margin-top: 22px; padding: 12px 14px; border-radius: 12px; background: #2c1f3a; border: 1px solid #e879f9;
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
 }
-.settings-confirm span { margin-left: auto; display: flex; gap: 8px; }
+.settings-confirm > span { margin-left: auto; display: flex; gap: 8px; }

@@ -122,13 +122,18 @@ export async function mountSettings({ button = true, hotkeys = true } = {}) {
     document.body.append(b);
   }
   if (hotkeys) {
+    // Capture phase, so these keys (and any key while the settings window is open) never
+    // reach the game's own shortcuts.
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'F10') { e.preventDefault(); root ? closeSettings() : openSettings(); }
+      let handled = true;
+      if (e.key === 'F10') root ? closeSettings() : openSettings();
       else if ((e.key === 'Enter' && e.altKey) || e.key === 'F11') {
         // Alt+Enter / F11: fullscreen ⇄ windowed, as in most PC games.
-        e.preventDefault();
         commit({ ...state.settings, windowMode: state.settings.windowMode === 'windowed' ? 'fullscreen' : 'windowed' }).then(render);
-      } else if (e.key === 'Escape' && root) { e.preventDefault(); closeSettings(); }
+      } else if (e.key === 'Escape' && root) closeSettings();
+      else handled = false;
+      if (handled) e.preventDefault();
+      if (handled || root) e.stopImmediatePropagation();
     }, true);
   }
   return getSettings();
@@ -214,7 +219,7 @@ function render() {
       </section>
       ${revert ? `
       <div class="settings-confirm" role="alertdialog">
-        <b>Keep these display settings?</b> Going back in ${left} s.
+        <b>Keep these display settings?</b> Going back in <span class="settings-left">${left}</span> s.
         <span><button data-act="revert">Go back</button><button class="primary" data-act="keep">Keep</button></span>
       </div>` : `
       <footer>
@@ -281,7 +286,12 @@ async function onClick(e) {
 function startRevert(previous) {
   revert = { previous, deadline: Date.now() + REVERT_SECONDS * 1000 };
   revert.timer = setInterval(async () => {
-    if (Date.now() < revert.deadline) { render(); return; }
+    if (Date.now() < revert.deadline) {
+      // Only the number changes: re-rendering the buttons would swallow a click in progress.
+      const el = root?.querySelector('.settings-left');
+      if (el) el.textContent = String(Math.ceil((revert.deadline - Date.now()) / 1000));
+      return;
+    }
     const prev = revert.previous;
     stopRevert();
     await commit(prev);
