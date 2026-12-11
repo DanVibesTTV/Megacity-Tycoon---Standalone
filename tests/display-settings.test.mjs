@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  sanitizeSettings, resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor, DEFAULT_SETTINGS,
+} from '../src/settings/display.js';
+
+const fhd = { width: 1920, height: 1080 };
+const uw = { width: 3440, height: 1440 };
+
+test('sanitizeSettings falls back to defaults for missing or bad values', () => {
+  assert.deepEqual(sanitizeSettings(null), { ...DEFAULT_SETTINGS });
+  assert.deepEqual(sanitizeSettings('junk'), { ...DEFAULT_SETTINGS });
+  const s = sanitizeSettings({ windowMode: 'exclusive', resolution: { width: 10, height: 10 }, uiScale: 7, fpsCap: 59 });
+  assert.deepEqual(s, { ...DEFAULT_SETTINGS });
+  const ok = sanitizeSettings({ windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144 });
+  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144 });
+});
+
+test('windowed lists every common size that fits, the screen size last', () => {
+  const list = resolutionsFor(fhd, 'windowed');
+  assert.ok(list.every((r) => r.width <= 1920 && r.height <= 1080));
+  assert.ok(list.some((r) => r.width === 1280 && r.height === 800)); // 16:10 is fine in a window
+  assert.deepEqual([list.at(-1).width, list.at(-1).height], [1920, 1080]);
+  assert.equal(list.at(-1).native, true);
+});
+
+test('borderless/fullscreen list only the screen aspect ratio', () => {
+  for (const screen of [fhd, uw]) {
+    const list = resolutionsFor(screen, 'fullscreen');
+    const a = screen.width / screen.height;
+    assert.ok(list.length >= 3);
+    assert.ok(list.every((r) => Math.abs(r.width / r.height - a) < 0.03), JSON.stringify(list));
+  }
+});
+
+test('effectiveResolution: unset, exact, and too big for this screen', () => {
+  assert.deepEqual(effectiveResolution({ ...DEFAULT_SETTINGS, windowMode: 'fullscreen' }, fhd).width, 1920);
+  const win = effectiveResolution({ ...DEFAULT_SETTINGS, windowMode: 'windowed' }, fhd);
+  assert.ok(win.width < 1920 && win.height < 1080, 'default window leaves room for taskbar');
+  assert.equal(effectiveResolution({ ...DEFAULT_SETTINGS, windowMode: 'windowed', resolution: { width: 1366, height: 768 } }, fhd).width, 1366);
+  // A 4K setting carried over to a 1080p screen falls back to something that fits.
+  const r = effectiveResolution({ ...DEFAULT_SETTINGS, windowMode: 'fullscreen', resolution: { width: 3840, height: 2160 } }, fhd);
+  assert.ok(r.width <= 1920 && r.height <= 1080);
+});
+
+test('render pixel ratio and UI scale', () => {
+  assert.equal(renderPixelRatio({ width: 1280, height: 720 }, 1920, 1080), 1280 / 1920);
+  assert.equal(renderPixelRatio({ width: 3840, height: 2160 }, 1920, 1080), 2);
+  assert.equal(uiScaleFor('auto', 1920, 1080), 1);
+  assert.equal(uiScaleFor('auto', 3840, 2160), 2);
+  assert.equal(uiScaleFor('auto', 1024, 600), 0.75);
+  assert.equal(uiScaleFor(1.5, 1024, 600), 1.5);
+});

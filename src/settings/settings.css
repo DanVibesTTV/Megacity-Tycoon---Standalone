@@ -1,0 +1,48 @@
+/* Settings window. Sizes are designed for 1080p and follow --ui-scale (see settings.js). */
+:root { --ui-scale: 1; }
+.ui-scaled { zoom: var(--ui-scale); }
+
+#settings-button {
+  position: fixed; right: 14px; bottom: 14px; z-index: 40; width: 42px; height: 42px; border-radius: 50%;
+  border: 1px solid #5b4b78; background: rgba(27, 22, 38, .9); color: #efeaf7; font-size: 22px; line-height: 1;
+  cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+}
+#settings-button:hover { border-color: #e879f9; color: #e879f9; }
+
+#settings {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px;
+  background: rgba(10, 8, 16, .6); backdrop-filter: blur(3px);
+  font-family: "Inter", "Segoe UI", system-ui, sans-serif; color: #efeaf7;
+}
+.settings-card {
+  width: 600px; max-width: calc(100vw / var(--ui-scale) - 32px); max-height: calc(100vh / var(--ui-scale) - 32px); overflow: auto;
+  background: #1b1626; border: 1px solid #2e2640; border-radius: 18px; padding: 22px 26px; box-shadow: 0 20px 60px rgba(0,0,0,.55);
+}
+.settings-card header { display: flex; align-items: center; justify-content: space-between; }
+.settings-card h2 { margin: 0; font-size: 26px; }
+.settings-card h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: #22d3ee; margin: 18px 0 8px; }
+.settings-card button {
+  font: inherit; color: inherit; cursor: pointer; background: #231c31; border: 1px solid #3a3050; border-radius: 10px; padding: 8px 14px;
+}
+.settings-card button:hover:not(:disabled) { border-color: #5b4b78; }
+.settings-card button:disabled { opacity: .45; cursor: default; }
+.settings-card button.primary { background: #e879f9; border-color: #e879f9; color: #1a0f22; font-weight: 600; }
+.settings-card button:focus-visible, .settings-card select:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
+.settings-x { padding: 4px 10px !important; }
+.settings-row { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 12px; margin-top: 12px; }
+.settings-row > span { color: #d8d0e6; }
+.settings-row select {
+  font: inherit; color: #efeaf7; background: #120e1b; border: 1px solid #2e2640; border-radius: 10px; padding: 8px 10px; width: 100%;
+}
+.settings-modes { display: flex; gap: 6px; flex-wrap: wrap; }
+.settings-mode { flex: 1; white-space: nowrap; }
+.settings-mode.on { border-color: #e879f9 !important; background: #2c1f3a !important; }
+.settings-hint { margin: 6px 0 0 182px; color: #a59cb8; font-size: 13px; line-height: 1.4; }
+.settings-keys { margin-top: 16px; }
+.settings-card footer { display: flex; gap: 8px; margin-top: 22px; }
+.settings-card footer .grow { flex: 1; }
+.settings-confirm {
+  margin-top: 22px; padding: 12px 14px; border-radius: 12px; background: #2c1f3a; border: 1px solid #e879f9;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+}
+.settings-confirm span { margin-left: auto; display: flex; gap: 8px; }

@@ -29,12 +29,16 @@
     import { createGame } from './games/megacity/logic.js';
     import { createRenderer } from './games/megacity/renderer.js';
     import { createRng } from './core/rng.js';
+    import { mountSettings, attachStage } from './src/settings/settings.js';
+
+    await mountSettings(); // display settings: ⚙ button, F10, Alt+Enter
 
     const manifest = await (await fetch('./games/megacity/manifest.json')).json();
     const seats = manifest.seats.slice(0, 4);
     const mode = manifest.modes[0];
     const game = createGame({ seats: seats.map((s) => s.id), rng: createRng(), rules: { ...manifest.defaultRules, ...mode.rules } });
     const stage = new Stage(document.getElementById('stage'));
+    attachStage(stage);
     const view = createRenderer(stage, { seats });
     await view.intro(game);
 
