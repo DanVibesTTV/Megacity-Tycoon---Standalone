@@ -1,6 +1,6 @@
 :root {
   --bg: #120f1a; --panel: #1b1626; --line: #2e2640; --text: #efeaf7; --dim: #a59cb8;
-  --neon-a: #22d3ee; --neon-b: #e879f9; --panel-w: 360px;
+  --neon-a: #22d3ee; --neon-b: #e879f9; --ui-scale: 1; --panel-w: calc(360px * var(--ui-scale));
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: radial-gradient(circle at 35% 40%, #221a33, var(--bg) 70%); color: var(--text);
@@ -56,7 +56,9 @@ button.primary:hover { filter: brightness(1.12); }
 /* ── game ── */
 #game { position: fixed; inset: 0; }
 #stage { position: absolute; left: 0; top: 0; bottom: 0; right: var(--panel-w); }
-#panel { position: absolute; top: 0; right: 0; bottom: 0; width: var(--panel-w); background: rgba(22, 18, 32, .94); border-left: 1px solid var(--line);
+/* Display settings may set --ui-scale (e.g. 1.5 on 4K screens): the panel and menus grow with it. */
+#panel, .menu-card, #toast { zoom: var(--ui-scale); }
+#panel { position: absolute; top: 0; right: 0; bottom: 0; width: 360px; background: rgba(22, 18, 32, .94); border-left: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 12px; padding: 14px; }
 #panel header { display: flex; gap: 8px; white-space: nowrap; justify-content: space-between; align-items: center; font-size: 14px; color: var(--dim); }
 #panel header b { color: var(--text); }
