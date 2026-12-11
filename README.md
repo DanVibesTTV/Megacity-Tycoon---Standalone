@@ -56,7 +56,8 @@ npm run dist:dir   # dist/win-unpacked/ (or linux-unpacked/): the app folder alo
 Build `dist:win` on Windows (on Linux or macOS it needs Wine). GitHub Actions builds it too:
 **Actions → Build Windows installer → Run workflow**, then download it from the run's Artifacts.
 
-The setup wizard lets players pick the install folder (and "just me" or "all users"), adds Start
+The setup wizard installs for all users into `C:\Program Files\Megacity Tycoon` by default (players
+can pick another folder; Windows asks for admin permission), adds Start
 menu and desktop shortcuts and an entry in Windows **Settings → Apps**. Uninstall from there, or
 from `Uninstall Megacity Tycoon.exe` in the install folder; the uninstaller has an unchecked
 **Delete my saved games and settings** box. Saves and `settings.json` live in

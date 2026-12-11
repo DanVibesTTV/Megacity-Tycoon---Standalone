@@ -66,7 +66,7 @@ export function describeUpdate(info, { kept = false } = {}) {
         text: 'You can keep playing while it downloads. The game saves and restarts when it\'s done.', busy: true, percent: info.percent ?? 0, actions: [],
       };
     case 'ready':
-      return { title: `Installing ${info.latest ?? 'update'}`, text: 'Saving your game and restarting…', busy: true, percent: 100, actions: [] };
+      return { title: `Installing ${info.latest ?? 'update'}`, text: 'Saving your game and restarting… If Windows asks whether to allow changes, choose Yes to install the update.', busy: true, percent: 100, actions: [] };
     case 'error':
       return { title: `Version ${cur}`, text: updateErrorMessage(info.error), error: true, actions: [{ ...check, label: 'Try again' }] };
     default:
