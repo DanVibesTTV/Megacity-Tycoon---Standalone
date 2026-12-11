@@ -1,0 +1,54 @@
+# Builds the Windows setup .exe (electron-builder NSIS) and checks that it installs and uninstalls.
+# Runs on PRs that touch the desktop app or packaging, and by hand from the Actions tab.
+# The installer is uploaded as a workflow artifact (Actions run page -> Artifacts).
+name: Build Windows installer
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'build/**'
+      - 'electron-builder.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:win
+      - name: Install, check, uninstall (silent)
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/Megacity-Tycoon-Setup-*.exe | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'Megacity Install Test'
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$dir" -Wait
+          if (-not (Test-Path (Join-Path $dir 'Megacity Tycoon.exe'))) { throw "game exe not installed in $dir" }
+          $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+            Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like 'Megacity Tycoon*' }
+          if (-not $key) { throw 'no Apps & Features entry' }
+          Write-Host "Apps & Features entry: $((Get-ItemProperty $key.PSPath).DisplayName)"
+          $data = Join-Path $env:APPDATA 'megacity-tycoon'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          '{}' | Set-Content (Join-Path $data 'settings.json')
+          # Silent uninstall keeps the data folder (the "delete my saved games" box is unchecked by default).
+          Start-Process -FilePath (Join-Path $dir 'Uninstall Megacity Tycoon.exe') -ArgumentList '/S', "_?=$dir" -Wait
+          if (Test-Path (Join-Path $dir 'Megacity Tycoon.exe')) { throw 'game exe still there after uninstall' }
+          if (-not (Test-Path (Join-Path $data 'settings.json'))) { throw 'uninstall removed saves/settings without being asked' }
+          Write-Host 'Install and uninstall OK'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Megacity-Tycoon-Setup
+          path: dist/Megacity-Tycoon-Setup-*.exe

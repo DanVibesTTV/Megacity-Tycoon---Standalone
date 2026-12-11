@@ -42,6 +42,26 @@ npm install        # once: fetches Electron (dev dependency)
 npm run desktop    # opens the game in its own window
 ```
 
+### Windows installer
+
+```
+npm run dist:win   # dist/Megacity-Tycoon-Setup-<version>.exe
+npm run dist:dir   # dist/win-unpacked/ (or linux-unpacked/): the app folder alone, no installer
+```
+
+Build `dist:win` on Windows (on Linux or macOS it needs Wine). GitHub Actions builds it too:
+**Actions → Build Windows installer → Run workflow**, then download it from the run's Artifacts.
+
+The setup wizard lets players pick the install folder (and "just me" or "all users"), adds Start
+menu and desktop shortcuts and an entry in Windows **Settings → Apps**. Uninstall from there, or
+from `Uninstall Megacity Tycoon.exe` in the install folder; the uninstaller has an unchecked
+**Delete my saved games and settings** box. Saves and `settings.json` live in
+`%APPDATA%\megacity-tycoon`, outside the install folder, so updates and reinstalls keep them.
+
+The installer is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC" on
+first run (**More info → Run anyway**). Packaging lives only in `electron-builder.yml` and `build/`;
+a Steam release would ship the `dist:dir` folder, since Steam installs and uninstalls by itself.
+
 ### Display settings
 
 Open them with **Settings** (main menu or the game panel) or **F10**. **Alt+Enter** or **F11** switches between fullscreen and windowed.
