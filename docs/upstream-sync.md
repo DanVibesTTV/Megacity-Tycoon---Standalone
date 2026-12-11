@@ -10,7 +10,7 @@ The sync looks at upstream commits after it that touch:
 
 - `games/megacity/` (logic.js, rules.js, renderer.js, board.js, card.js, manifest)
 - `tests/megacity*`, `tools/sim-megacity.mjs`
-- `core/rng.js`, `renderer/stage.js`, `renderer/dice.js`
+- `core/rng.js`, `renderer/stage.js`, `renderer/dice.js`, `renderer/audio.js`
 
 ## What gets ported
 

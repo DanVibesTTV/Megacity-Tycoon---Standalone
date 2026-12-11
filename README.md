@@ -72,14 +72,24 @@ Open them with **Settings** (main menu or the game panel) or **F10**. **Alt+Ente
 | Resolution | Windowed: the window size. Borderless/Fullscreen: the render resolution, scaled to fill the screen | Render resolution only |
 | Interface size | Automatic (keeps menus the same share of the screen) or 75–200% | same |
 | Frame rate limit | 30–240 FPS or unlimited | same |
+| Effects volume, Mute | 0–100% and a mute box, saved at once (no Apply) | same |
 
 After a window mode or resolution change the game asks to keep it and goes back after 15 seconds
 without an answer. Settings are saved in `settings.json` in the app-data folder (desktop) or in
-localStorage (browser). The keys are plain (`windowMode`, `resolution`, `uiScale`, `fpsCap`) so a
+localStorage (browser). The keys are plain (`windowMode`, `resolution`, `uiScale`, `fpsCap`, `sfxVolume` as 0–1, `muted`) so a
 later engine port can read the same file.
 
 On Windows and Linux, switching to or from Borderless reopens the window, because a window's frame
 is fixed when it is created. The page gets a `megacity:before-reload` event first, to autosave.
+
+**Quit game** (main menu or the Settings window, desktop app only) autosaves a running game and
+closes the app. A browser tab can't close itself, so the button is hidden there.
+
+### Sound
+
+The sound effects are the original game's (`renderer/audio.js`, copied unchanged): dice, steps,
+coins, building, cards and a win jingle. They are synthesized with the Web Audio API, so there are no
+audio files and they work offline in the packaged app.
 
 ## Layout
 
@@ -92,7 +102,7 @@ The paths match the original repository, so changes there are easy to compare an
 | `games/megacity/rules.js` | the rulebook pages |
 | `games/megacity/manifest.json` | seats, modes (Quick, Full, Classic) and default rules |
 | `core/rng.js` | seeded RNG, so games replay from their seed |
-| `renderer/stage.js`, `renderer/dice.js` | shared Three.js stage and dice |
+| `renderer/stage.js`, `renderer/dice.js`, `renderer/audio.js` | shared Three.js stage, dice and sound effects |
 | `desktop/` | Electron app: window, window modes, `settings.json` (`main.js`), page bridge (`preload.cjs`) |
 | `src/settings/` | display settings: rules (`display.js`, tested in Node), settings window (`settings.js`, `settings.css`) |
 | `vendor/three/` | Three.js r170 (MIT), bundled for offline play |

@@ -1,5 +1,7 @@
-// Display settings on the game page: the settings window, and applying the settings to the
-// 3D stage (render resolution, FPS cap) and to the HTML interface (UI scale).
+// Display and audio settings on the game page: the settings window, and applying the settings
+// to the 3D stage (render resolution, FPS cap) and to the HTML interface (UI scale).
+// Sound volume and mute take effect at once (no Apply needed); the game listens with
+// onSettingsChange, and gets a 'megacity:sound-preview' event when the slider is let go.
 //
 // In the desktop app (npm run desktop) settings live in settings.json in the user's app-data
 // folder and the app switches window mode and window size. In a plain browser tab they live in
@@ -15,7 +17,8 @@
 // The interface can size itself with the CSS variable --ui-scale (1 = designed for 1080p),
 // set on <html>. Elements with the class .ui-scaled are zoomed by it automatically.
 // Before a change that reopens the desktop window (to or from Borderless on Windows/Linux),
-// window gets a 'megacity:before-reload' event, so a running game can be autosaved.
+// window gets a 'megacity:before-reload' event, so a running game can be autosaved; before
+// "Quit game" it gets 'megacity:before-quit'.
 
 import {
   WINDOW_MODES, UI_SCALES, FPS_CAPS, DEFAULT_SETTINGS, sanitizeSettings,
@@ -160,6 +163,7 @@ export function openSettings() {
     root.setAttribute('aria-label', 'Settings');
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
+    root.addEventListener('input', onInput);
     document.body.append(root);
   }
   render();
@@ -215,6 +219,18 @@ function render() {
         <label class="settings-row"><span>Frame rate limit</span>
           <select data-set="fpsCap">${FPS_CAPS.map((v) => `<option value="${v}" ${draft.fpsCap === v ? 'selected' : ''}>${v ? `${v} FPS` : 'Unlimited'}</option>`).join('')}</select>
         </label>
+      </section>
+      <section>
+        <h3>Sound</h3>
+        <label class="settings-row"><span>Effects volume</span>
+          <span class="settings-volume">
+            <input type="range" min="0" max="100" step="1" value="${Math.round(draft.sfxVolume * 100)}" data-audio="sfxVolume" aria-label="Effects volume" ${draft.muted ? 'class="muted"' : ''}>
+            <output class="settings-volume-value">${Math.round(draft.sfxVolume * 100)}%</output>
+          </span>
+        </label>
+        <label class="settings-row settings-check"><span>Mute</span>
+          <span><input type="checkbox" data-audio="muted" ${draft.muted ? 'checked' : ''}> All sound off</span>
+        </label>
         <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen</p>
       </section>
       ${revert ? `
@@ -232,7 +248,31 @@ function render() {
     </div>`;
 }
 
+// Sound changes are saved straight away, apart from the display settings' Apply.
+function audioValue(el) {
+  return el.dataset.audio === 'muted' ? el.checked : Number(el.value) / 100;
+}
+
+function onInput(e) {
+  const key = e.target.dataset.audio;
+  if (key !== 'sfxVolume') return;
+  const v = audioValue(e.target);
+  draft.sfxVolume = v;
+  root.querySelector('.settings-volume-value').textContent = `${Math.round(v * 100)}%`;
+  // Live while dragging; saved on release (change event).
+  state = { ...state, settings: { ...state.settings, sfxVolume: v } };
+  apply();
+}
+
+async function commitAudio(key, v) {
+  draft[key] = v;
+  await commit({ ...state.settings, [key]: v });
+  if (!state.settings.muted) window.dispatchEvent(new Event('megacity:sound-preview'));
+  render();
+}
+
 function onChange(e) {
+  if (e.target.dataset.audio) return void commitAudio(e.target.dataset.audio, audioValue(e.target));
   const key = e.target.dataset.set;
   if (!key) return;
   const v = e.target.value;
@@ -259,7 +299,7 @@ async function onClick(e) {
   switch (btn.dataset.act) {
     case 'close': closeSettings(); break;
     case 'defaults': draft = { ...DEFAULT_SETTINGS, windowMode: desktop ? DEFAULT_SETTINGS.windowMode : 'windowed' }; render(); break;
-    case 'quit': desktop?.quit(); break;
+    case 'quit': window.dispatchEvent(new Event('megacity:before-quit')); desktop?.quit(); break;
     case 'apply': {
       const previous = { ...state.settings };
       const displayChanged = previous.windowMode !== draft.windowMode || JSON.stringify(previous.resolution) !== JSON.stringify(draft.resolution);
@@ -271,7 +311,7 @@ async function onClick(e) {
     }
     case 'keep': stopRevert(); render(); break;
     case 'revert': {
-      const previous = revert.previous;
+      const previous = withAudio(revert.previous);
       stopRevert();
       await commit(previous);
       draft = { ...state.settings };
@@ -292,13 +332,16 @@ function startRevert(previous) {
       if (el) el.textContent = String(Math.ceil((revert.deadline - Date.now()) / 1000));
       return;
     }
-    const prev = revert.previous;
+    const prev = withAudio(revert.previous);
     stopRevert();
     await commit(prev);
     draft = { ...state.settings };
     render();
   }, 250);
 }
+
+// Going back to the previous display settings leaves the sound as it is now.
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, muted: state.settings.muted });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);

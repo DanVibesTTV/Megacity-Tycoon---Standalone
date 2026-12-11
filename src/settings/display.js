@@ -1,4 +1,4 @@
-// Display settings: the pure part (no DOM, no Electron), shared by the game page, the Electron
+// Display and audio settings: the pure part (no DOM, no Electron), shared by the game page, the Electron
 // main process and the tests. Keys are plain and engine-neutral so a later port (e.g. Godot's
 // DisplayServer: window mode, window size, content scale, max FPS) can read the same file.
 
@@ -29,6 +29,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   resolution: null, // null = the screen's own resolution
   uiScale: 'auto',
   fpsCap: 60,
+  // Audio: linear 0..1 (a Godot port would convert with linear_to_db), and a separate mute so
+  // muting keeps the chosen volume.
+  sfxVolume: 0.8,
+  muted: false,
 });
 
 const isRes = (r) => r && Number.isFinite(r.width) && Number.isFinite(r.height)
@@ -42,6 +46,8 @@ export function sanitizeSettings(raw) {
   if (isRes(raw.resolution)) s.resolution = { width: Math.round(raw.resolution.width), height: Math.round(raw.resolution.height) };
   if (UI_SCALES.includes(raw.uiScale)) s.uiScale = raw.uiScale;
   if (FPS_CAPS.includes(raw.fpsCap)) s.fpsCap = raw.fpsCap;
+  if (Number.isFinite(raw.sfxVolume)) s.sfxVolume = Math.round(Math.min(1, Math.max(0, raw.sfxVolume)) * 100) / 100;
+  if (typeof raw.muted === 'boolean') s.muted = raw.muted;
   return s;
 }
 
