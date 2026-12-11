@@ -4,11 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Megacity Tycoon</title>
-  <style>
-    html, body { margin: 0; height: 100%; background: #120f1a; color: #eee; font-family: "Inter", "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-    #stage { position: fixed; inset: 0; }
-    #log { position: fixed; left: 12px; bottom: 12px; max-width: 46ch; font-size: 13px; line-height: 1.4; opacity: .85; pointer-events: none; }
-  </style>
+  <link rel="stylesheet" href="src/local/app.css">
   <!-- Three.js r170 is bundled in vendor/, so the game runs offline. -->
   <script type="importmap">
   {
@@ -20,34 +16,30 @@
   </script>
 </head>
 <body>
-  <div id="stage"></div>
-  <div id="log"></div>
-  <!-- Seed preview: four bots play a Quick game so the board, renderer and rules can be seen working.
-       The local game loop with mouse controls replaces this. -->
-  <script type="module">
-    import { Stage } from './renderer/stage.js';
-    import { createGame } from './games/megacity/logic.js';
-    import { createRenderer } from './games/megacity/renderer.js';
-    import { createRng } from './core/rng.js';
+  <div id="menu"></div>
 
-    const manifest = await (await fetch('./games/megacity/manifest.json')).json();
-    const seats = manifest.seats.slice(0, 4);
-    const mode = manifest.modes[0];
-    const game = createGame({ seats: seats.map((s) => s.id), rng: createRng(), rules: { ...manifest.defaultRules, ...mode.rules } });
-    const stage = new Stage(document.getElementById('stage'));
-    const view = createRenderer(stage, { seats });
-    await view.intro(game);
+  <div id="game" hidden>
+    <div id="stage"></div>
+    <aside id="panel">
+      <header>
+        <div><b id="mode"></b> · <span id="round"></span></div>
+        <nav>
+          <button id="btn-speed" title="How fast bots play"></button>
+          <button id="btn-save" title="Save this game">Save</button>
+          <button id="btn-menu" title="Back to the main menu (the game is kept)">Menu</button>
+        </nav>
+      </header>
+      <ul id="players"></ul>
+      <section id="decision"></section>
+      <ul id="log"></ul>
+    </aside>
+  </div>
 
-    const log = document.getElementById('log');
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-    for (let d = game.decision(); d; d = game.decision()) {
-      view.showDecision(d, game);
-      await wait(350);
-      const res = game.apply(game.botChoice(), { elapsedMs: 0 });
-      if (res.log?.length) log.textContent = res.log.slice(-3).join(' · ');
-      await view.present(res.events ?? [], game);
-    }
-    log.textContent = 'Game over. Winner: ' + seats[game.ranking()[0]].name;
-  </script>
+  <div id="winner" hidden></div>
+  <div id="popup" hidden></div>
+  <div id="tip" hidden></div>
+  <div id="toast" hidden></div>
+
+  <script type="module" src="src/local/app.js"></script>
 </body>
 </html>

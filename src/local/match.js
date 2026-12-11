@@ -1,0 +1,213 @@
+// Local match: Megacity Tycoon for players sharing one PC (hot-seat) plus bots.
+// Replaces the chat-driven core/session.js of Twitch-Board-Games with a small, DOM-free loop:
+// whose turn it is, applying choices, bot moves, and save/continue. Runs in Node for tests.
+//
+// Glitch, City Council and the Backer Wheel are played by players under the game's local rules
+// (rules.local, on by default): those decisions simply carry a seat like any other. With
+// local rules off, the chat-era fallbacks still work: crowd decisions (seat null) are settled
+// by "the city" with the game's own timeout pick, and side votes are settled as they open.
+
+import { createGame } from '../../games/megacity/logic.js';
+import { createRng } from '../../core/rng.js';
+import manifest from '../../games/megacity/manifest.json' with { type: 'json' };
+
+export { manifest };
+export const SEATS = manifest.seats;
+export const MODES = manifest.modes;
+export const MIN_PLAYERS = manifest.players.min;
+export const MAX_PLAYERS = manifest.players.max;
+export const SAVE_VERSION = 1;
+
+const cleanName = (s, fallback) => String(s ?? '').trim().slice(0, 20) || fallback;
+
+export class Match {
+  // players: [{ name, bot, seat }] in turn order; seat = a manifest seat id (colour).
+  // modeId: a manifest mode ('quick' | 'full' | 'classic'). seed: optional, for replays/tests.
+  static create({ players, modeId = MODES[0].id, seed, rules: extra = {} }) {
+    if (!Array.isArray(players) || players.length < MIN_PLAYERS || players.length > MAX_PLAYERS) {
+      throw new Error(`Megacity needs ${MIN_PLAYERS}–${MAX_PLAYERS} players`);
+    }
+    const used = new Set();
+    const list = players.map((p, k) => {
+      let seat = SEATS.find((s) => s.id === p.seat && !used.has(s.id)) ?? SEATS.find((s) => !used.has(s.id));
+      used.add(seat.id);
+      return { name: cleanName(p.name, p.bot ? `Bot ${seat.name}` : `Player ${k + 1}`), bot: !!p.bot, seat: seat.id, color: seat.color };
+    });
+    const mode = MODES.find((m) => m.id === modeId) ?? MODES[0];
+    const rules = { ...(manifest.defaultRules ?? {}), ...(mode.rules ?? {}), ...extra };
+    const rng = createRng(seed);
+    const game = createGame({ seats: list.map((p) => p.seat), rng, rules });
+    return new Match({ players: list, modeId: mode.id, rules, rng, game });
+  }
+
+  // Continues a game from save(). Bots and humans keep their places.
+  static resume(save) {
+    if (!save || save.v !== SAVE_VERSION || save.gameId !== manifest.id) throw new Error('Not a Megacity save');
+    const rng = createRng(save.rngSeed);
+    rng.setState(save.rngState);
+    const game = createGame({ seats: save.players.map((p) => p.seat), rng, rules: save.rules, saved: save.game });
+    return new Match({ players: save.players.map((p) => ({ ...p })), modeId: save.modeId, rules: save.rules, rng, game });
+  }
+
+  constructor({ players, modeId, rules, rng, game }) {
+    Object.assign(this, { players, modeId, rules, rng, game });
+    this.mode = MODES.find((m) => m.id === modeId) ?? MODES[0];
+    this.moves = 0;
+    this.listeners = new Map();
+  }
+
+  on(type, fn) { (this.listeners.get(type) ?? this.listeners.set(type, new Set()).get(type)).add(fn); return () => this.listeners.get(type).delete(fn); }
+  emit(type, data) { for (const fn of this.listeners.get(type) ?? []) fn(data); }
+
+  get state() { return this.game.state; }
+  get over() { return !this.game.decision(); }
+
+  // The current decision, or null when the game is over.
+  decision() { return this.game.decision(); }
+
+  // Who decides d: a player index, or null for the city (crowd decisions).
+  deciderOf(d = this.decision()) {
+    if (!d || d.seat == null) return null;
+    return d.seat;
+  }
+
+  // 'human' | 'bot' | 'city' | null (game over)
+  controllerOf(d = this.decision()) {
+    if (!d) return null;
+    const g = this.deciderOf(d);
+    if (g == null) return 'city';
+    return this.players[g].bot ? 'bot' : 'human';
+  }
+
+  // Options a person can pick (not hidden, not disabled), as indices.
+  enabledOptions(d = this.decision()) {
+    return (d?.options ?? []).map((o, i) => (o.hidden || o.disabled ? -1 : i)).filter((i) => i !== -1);
+  }
+
+  // Can option i of the current decision be applied? Hidden options count (square shortcuts).
+  canChoose(i, d = this.decision()) {
+    const o = d?.options?.[i];
+    return !!o && !o.disabled;
+  }
+
+  // The pick a bot (or the city) makes now.
+  autoChoice(d = this.decision()) {
+    if (!d) return -1;
+    if (d.seat == null) return this.game.timeoutChoice?.() ?? this.game.botChoice();
+    return this.game.botChoice();
+  }
+
+  // Options whose subject is board square sq, for clicking the board: [{ index, label }].
+  optionsForSquare(sq, d = this.decision()) {
+    if (!d) return [];
+    const out = [];
+    d.options.forEach((o, index) => {
+      if (o.disabled) return;
+      if (squareOf(d, o, index, this.state) !== sq) return;
+      const it = o.data?.act === 'sell' ? o.data.item : null;
+      const label = it ? `Sell ${it.kind === 'apt' ? 'an apartment' : 'the property'} (+${it.value} cr)` : o.label;
+      out.push({ index, label, hidden: !!o.hidden });
+    });
+    return out;
+  }
+
+  // Squares that can be clicked in the current decision.
+  clickableSquares(d = this.decision()) {
+    const set = new Set();
+    if (!d) return set;
+    d.options.forEach((o, index) => {
+      if (o.disabled) return;
+      const sq = squareOf(d, o, index, this.state);
+      if (sq != null) set.add(sq);
+    });
+    return set;
+  }
+
+  // Applies option `index` of the current decision. Returns { events, log }.
+  choose(index) {
+    const d = this.decision();
+    if (!d) throw new Error('The game is over');
+    if (!this.canChoose(index, d)) throw new Error(`Option ${index} can't be picked now`);
+    const r = this.game.apply(index, { elapsedMs: 0 }) ?? { events: [], log: [] };
+    const events = [...(r.events ?? [])];
+    const log = [...(r.log ?? [])];
+    this.moves++;
+    // Side votes (City Council) have no chat to vote: settle each one as soon as it opens.
+    this.#settleSideVotes(events, log);
+    const result = { events, log, decision: d, index };
+    this.emit('move', result);
+    if (events.some((e) => e.type === 'round')) this.emit('round', result);
+    if (!this.decision()) this.emit('over', this.results());
+    return result;
+  }
+
+  #settleSideVotes(events, log) {
+    for (let guard = 0; guard < 4 && typeof this.game.sideVote === 'function'; guard++) {
+      const sv = this.game.sideVote();
+      if (!sv) return;
+      const r = this.game.side('vote', { id: sv.id, index: sv.fallback ?? 0 }) ?? {};
+      events.push(...(r.events ?? []));
+      log.push(...(r.log ?? []));
+    }
+  }
+
+  // Plays the current decision as its bot or the city would. Returns the result, or null.
+  step() {
+    const d = this.decision();
+    if (!d) return null;
+    return this.choose(this.autoChoice(d));
+  }
+
+  // Players, winner first: [{ g, name, color, bot, line }].
+  results() {
+    return this.game.ranking().map((g) => ({ g, ...this.players[g], line: this.game.resultLine?.(g) ?? '' }));
+  }
+
+  status(g) { return this.game.seatStatus?.(g) ?? ''; }
+  netWorth(g) { return this.game.netWorth?.(g) ?? 0; }
+
+  // Turns the game's colour names ("Pink: roll the dice") into player names ("Dan: roll the dice").
+  // Player names that are themselves colour words are left as they are.
+  text(s) {
+    let out = String(s ?? '');
+    this.players.forEach((p) => {
+      const colour = p.seat.charAt(0).toUpperCase() + p.seat.slice(1);
+      if (p.name === colour) return;
+      out = out.replace(new RegExp(`\\b${colour}\\b`, 'g'), p.name);
+    });
+    return out;
+  }
+
+  label() { return this.game.saveLabel?.() ?? `Move ${this.moves}`; }
+
+  // A JSON-safe snapshot to continue later (Match.resume).
+  save() {
+    return {
+      v: SAVE_VERSION,
+      gameId: manifest.id,
+      savedAt: Date.now(),
+      label: this.label(),
+      modeId: this.modeId,
+      rules: { ...this.rules },
+      players: this.players.map((p) => ({ ...p })),
+      rngSeed: this.rng.seed,
+      rngState: this.rng.getState(),
+      game: JSON.parse(JSON.stringify(this.game.save())),
+    };
+  }
+}
+
+// Which board square option o (index n) of decision d is about, or null.
+export function squareOf(d, o, n, state) {
+  switch (d.kind) {
+    case 'buy': case 'takeover': return n === 0 ? state.pending?.sq ?? null : null;
+    case 'pickBuild': case 'tradeWant': case 'tradeGive': case 'transit': case 'glitchTeleport':
+      return typeof o.data === 'number' ? o.data : null;
+    case 'pickSell': case 'debt': return o.data?.i ?? null;
+    case 'build':
+      if (o.data?.act === 'build') return o.data.i;
+      if (o.data?.act === 'sell') return o.data.item?.i ?? null;
+      return null;
+    default: return null;
+  }
+}
