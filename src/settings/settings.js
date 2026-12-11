@@ -29,6 +29,7 @@ import {
   resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor,
 } from './display.js';
 import { describeUpdate } from './updates.js';
+import { hasFeedbackForm, openFeedback } from '../feedback.js';
 
 const STORE_KEY = 'megacity.display.v1';
 const REVERT_SECONDS = 15;
@@ -244,6 +245,12 @@ function render() {
         </label>
         <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen</p>
       </section>
+      ${hasFeedbackForm() ? `
+      <section>
+        <h3>Feedback</h3>
+        <div class="settings-row"><span>Playtesting? Tell us how it went.</span><button data-act="feedback">Send feedback</button></div>
+        <p class="settings-hint">Opens a short form in your browser.</p>
+      </section>` : ''}
       ${update ? `<section class="settings-updates">${updatesHtml()}</section>` : ''}
       ${revert ? `
       <div class="settings-confirm" role="alertdialog">
@@ -378,6 +385,7 @@ async function onClick(e) {
   if (btn.dataset.act?.startsWith('update-')) { updateAction(btn.dataset.act); return; }
   switch (btn.dataset.act) {
     case 'close': closeSettings(); break;
+    case 'feedback': openFeedback(); break;
     case 'defaults': draft = { ...DEFAULT_SETTINGS, windowMode: desktop ? DEFAULT_SETTINGS.windowMode : 'windowed' }; render(); break;
     case 'quit': window.dispatchEvent(new Event('megacity:before-quit')); desktop?.quit(); break;
     case 'apply': {

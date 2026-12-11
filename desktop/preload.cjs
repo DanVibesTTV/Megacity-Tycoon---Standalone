@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('megacityDesktop', {
   setSettings: (settings) => ipcRenderer.invoke('settings:set', settings),
   onSettingsChanged: (fn) => { ipcRenderer.on('settings:changed', (_e, state) => fn(state)); },
   quit: () => ipcRenderer.invoke('app:quit'),
+  version: () => ipcRenderer.invoke('app:version'),
+  // Opens an https link in the default browser (used by "Send feedback").
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   // Check for updates (desktop/updater.js). Each call answers with the update state.
   updates: {
     get: () => ipcRenderer.invoke('update:get'),

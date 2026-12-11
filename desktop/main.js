@@ -5,7 +5,7 @@
 //
 // Run: npm run desktop
 
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, screen } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, screen, shell } from 'electron';
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -166,6 +166,16 @@ function setSettings(raw, { notify = false } = {}) {
 ipcMain.handle('settings:get', () => state());
 ipcMain.handle('settings:set', (_e, raw) => setSettings(raw));
 ipcMain.handle('app:quit', () => app.quit());
+ipcMain.handle('app:version', () => app.getVersion());
+// Opens a web link (the feedback form) in the default browser. https only, so the page can't
+// make it launch files or other programs.
+ipcMain.handle('app:open-external', async (_e, url) => {
+  let u;
+  try { u = new URL(String(url)); } catch { return false; }
+  if (u.protocol !== 'https:') return false;
+  await shell.openExternal(u.href);
+  return true;
+});
 ipcMain.handle('update:get', () => updateInfo());
 ipcMain.handle('update:check', () => checkForUpdates());
 ipcMain.handle('update:download', () => downloadUpdate());
