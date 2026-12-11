@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sanitizeSettings, effectiveResolution, resolutionsFor } from '../src/settings/display.js';
+import { initUpdater, updateInfo, checkForUpdates, downloadUpdate, installUpdate } from './updater.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = normalize(join(here, '..'));
@@ -165,6 +166,10 @@ function setSettings(raw, { notify = false } = {}) {
 ipcMain.handle('settings:get', () => state());
 ipcMain.handle('settings:set', (_e, raw) => setSettings(raw));
 ipcMain.handle('app:quit', () => app.quit());
+ipcMain.handle('update:get', () => updateInfo());
+ipcMain.handle('update:check', () => checkForUpdates());
+ipcMain.handle('update:download', () => downloadUpdate());
+ipcMain.handle('update:install', () => installUpdate());
 
 // ── app ──
 
@@ -178,6 +183,7 @@ app.whenReady().then(() => {
     return net.fetch(pathToFileURL(file).toString());
   });
   settings = loadSettings();
+  initUpdater((info) => win?.webContents.send('update:changed', info));
   createWindow();
   screen.on('display-metrics-changed', () => { if (settings.windowMode !== 'windowed') applyWindowMode(); });
   app.on('activate', () => { if (!win) createWindow(); });

@@ -1,0 +1,44 @@
+# Publishes a new version for Check for updates: builds the Windows installer and uploads it,
+# with latest.yml and the .blockmap, to a GitHub release named after the tag. The release notes are
+# the version's section of CHANGELOG.md.
+#
+# To release: set the version in package.json, add its CHANGELOG.md section, then push a tag:
+#   npm version 0.2.0 -m "Release %s"   (commits package.json and tags v0.2.0)
+#   git push --follow-tags
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write   # create the release and upload the installer
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Tag matches package.json
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1
+          fi
+      - run: npm ci
+      - run: npm test
+      - name: Release notes from CHANGELOG.md
+        run: node tools/release-notes.mjs ${{ github.ref_name }} release-notes.md
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx electron-builder --win nsis --publish always -c.releaseInfo.releaseNotesFile=release-notes.md

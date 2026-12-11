@@ -1,6 +1,9 @@
 # Packaging for the desktop app (electron-builder). Kept apart from the game code on purpose:
 #   npm run dist:win  -> Windows setup .exe (NSIS) in dist/
-#   npm run dist:dir  -> unpacked app folder only (what a Steam depot would ship; Steam installs it itself)
+#   npm run dist:dir  -> unpacked app folder only
+#   npm run dist:steam -> same folder, with the in-game updater turned off (Steam updates the game itself)
+# Releases (installer + latest.yml on GitHub Releases, read by Check for updates) are published by
+# .github/workflows/release.yml when a version tag (v1.2.3) is pushed.
 appId: com.danvibesttv.megacitytycoon
 productName: Megacity Tycoon
 copyright: Copyright © 2026 DanVibesTTV
@@ -37,3 +40,13 @@ nsis:
   artifactName: Megacity-Tycoon-Setup-${version}.${ext}
   include: build/installer.nsh             # adds the "also delete saves and settings" choice to the uninstaller
   deleteAppDataOnUninstall: false
+
+# Where Check for updates looks (desktop/updater.js). electron-builder writes this into the app
+# (resources/app-update.yml) and, when publishing, uploads the installer, its .blockmap and
+# latest.yml to a GitHub release for the version. The repository must stay public, or players
+# can't download updates.
+publish:
+  provider: github
+  owner: DanVibesTTV
+  repo: Megacity-Tycoon---Standalone
+  releaseType: release

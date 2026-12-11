@@ -60,7 +60,32 @@ from `Uninstall Megacity Tycoon.exe` in the install folder; the uninstaller has 
 
 The installer is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC" on
 first run (**More info → Run anyway**). Packaging lives only in `electron-builder.yml` and `build/`;
-a Steam release would ship the `dist:dir` folder, since Steam installs and uninstalls by itself.
+a Steam release would ship the `dist:steam` folder (`dist:dir` with the in-game updater off), since Steam installs, updates and uninstalls by itself.
+
+### Updates
+
+**Settings → Updates → Check for updates** (desktop app) looks for a newer release on this
+repository's [GitHub Releases](https://github.com/DanVibesTTV/Megacity-Tycoon---Standalone/releases).
+If there is one it shows the version you have, the new version and its release notes, with
+**Update now** (downloads it, autosaves, then restarts into the new version) or **Keep playing**.
+Nothing is checked or downloaded unless the player asks. Offline it says so and offers Try again.
+The code is `desktop/updater.js` ([electron-updater](https://www.electron.build/auto-update)) and
+`src/settings/updates.js`.
+
+**Releasing a version:**
+
+1. Add a `## [x.y.z] - date` section to `CHANGELOG.md`, written for players. It becomes the
+   release notes in the game. (`npm run release:notes x.y.z` shows what players will see.)
+2. `npm version x.y.z -m "Release %s"` then `git push --follow-tags`.
+3. The **Release** workflow checks the tag matches `package.json`, runs the tests, builds the
+   installer and publishes it with `latest.yml` to a GitHub release. Installed games see it on
+   their next check.
+
+The repository has to stay public, or players can't download releases. Updates are off when running
+from source (`MEGACITY_UPDATE_TEST=1 npm run desktop` checks the real releases anyway), and in
+copies not made by the installer. `npm run dist:steam` builds the Steam folder with updates turned
+off (`"distribution": "steam"`), because Steam updates the game itself. Installers aren't
+code-signed yet; electron-updater installs unsigned updates fine, but SmartScreen may warn.
 
 ### Display settings
 
@@ -104,7 +129,8 @@ The paths match the original repository, so changes there are easy to compare an
 | `core/rng.js` | seeded RNG, so games replay from their seed |
 | `renderer/stage.js`, `renderer/dice.js`, `renderer/audio.js` | shared Three.js stage, dice and sound effects |
 | `desktop/` | Electron app: window, window modes, `settings.json` (`main.js`), page bridge (`preload.cjs`) |
-| `src/settings/` | display settings: rules (`display.js`, tested in Node), settings window (`settings.js`, `settings.css`) |
+| `src/settings/` | display settings: rules (`display.js`, tested in Node), settings window (`settings.js`, `settings.css`), update texts (`updates.js`) |
+| `desktop/updater.js`, `CHANGELOG.md` | Check for updates (GitHub Releases); release notes per version |
 | `vendor/three/` | Three.js r170 (MIT), bundled for offline play |
 | `src/local/match.js` | local game loop: turns, bots, saves (no DOM, tested in Node) |
 | `src/local/saves.js` | autosave and manual save slots (localStorage) |
