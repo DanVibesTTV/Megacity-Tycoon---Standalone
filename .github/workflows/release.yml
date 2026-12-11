@@ -1,44 +1,70 @@
-# Publishes a new version for Check for updates: builds the Windows installer and uploads it,
-# with latest.yml and the .blockmap, to a GitHub release named after the tag. The release notes are
-# the version's section of CHANGELOG.md.
+# Puts the game on a GitHub release so Check for updates finds it.
 #
-# To release: set the version in package.json, add its CHANGELOG.md section, then push a tag:
-#   npm version 0.2.0 -m "Release %s"   (commits package.json and tags v0.2.0)
-#   git push --follow-tags
+# To release: on GitHub, Releases -> Draft a new release -> new tag such as v0.2.0 (v.0.2.0 works
+# too) -> write what changed (players see this text in the game) -> Publish release.
+# This workflow then builds the Windows installer with that version number and attaches it to the
+# release, with latest.yml and the .blockmap, which is what installed games look for. It takes
+# about 5 minutes; until it finishes, games don't see the new version yet.
+#
+# If the release text is left empty, the version's section of CHANGELOG.md is used, if there is one.
+# To redo a release (or one made before this workflow existed): Actions -> Release ->
+# Run workflow, with the release's tag.
 name: Release
 
 on:
-  push:
-    tags: ['v*.*.*']
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an existing release, e.g. v0.2.0
+        required: true
 
 permissions:
-  contents: write   # create the release and upload the installer
+  contents: write   # upload the installer to the release
 
 concurrency:
-  group: release
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Tag matches package.json
+      - name: Version from the tag
+        id: version
         shell: bash
         run: |
-          v=$(node -p "require('./package.json').version")
-          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $v"; exit 1
+          v="${TAG#v}"; v="${v#.}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$TAG' is not a version. Use a tag like v1.2.3."; exit 1
           fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Releasing version $v from tag $TAG"
       - run: npm ci
       - run: npm test
-      - name: Release notes from CHANGELOG.md
-        run: node tools/release-notes.mjs ${{ github.ref_name }} release-notes.md
-      - name: Build and publish
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win nsis --publish always -c.releaseInfo.releaseNotesFile=release-notes.md
+      # The game shows the version from package.json, so build with the tag's version.
+      - run: npm version ${{ steps.version.outputs.version }} --no-git-tag-version --allow-same-version
+      - run: npm run dist:win
+      - name: Attach installer and latest.yml to the release
+        shell: bash
+        run: |
+          ls dist
+          gh release upload "$TAG" dist/latest.yml dist/Megacity-Tycoon-Setup-*.exe dist/Megacity-Tycoon-Setup-*.exe.blockmap --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Release notes from CHANGELOG.md if the release has none
+        shell: bash
+        run: |
+          body=$(gh release view "$TAG" --json body --jq .body --repo "$GITHUB_REPOSITORY")
+          if [ -z "${body//[[:space:]]/}" ] && node tools/release-notes.mjs "${{ steps.version.outputs.version }}" notes.md; then
+            gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"
+          fi

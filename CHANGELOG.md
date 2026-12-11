@@ -1,7 +1,8 @@
 # Changelog
 
-What changed in each version of Megacity Tycoon. The section for a version becomes its release
-notes, which players see in **Settings → Check for updates**. Newest first; write for players.
+What changed in each version of Megacity Tycoon, newest first, written for players. Players see a
+release's text from GitHub in **Settings → Check for updates**; a release published with empty text
+gets the version's section from here.
 
 ## [Unreleased]
 

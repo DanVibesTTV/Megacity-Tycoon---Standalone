@@ -72,14 +72,12 @@ Nothing is checked or downloaded unless the player asks. Offline it says so and 
 The code is `desktop/updater.js` ([electron-updater](https://www.electron.build/auto-update)) and
 `src/settings/updates.js`.
 
-**Releasing a version:**
-
-1. Add a `## [x.y.z] - date` section to `CHANGELOG.md`, written for players. It becomes the
-   release notes in the game. (`npm run release:notes x.y.z` shows what players will see.)
-2. `npm version x.y.z -m "Release %s"` then `git push --follow-tags`.
-3. The **Release** workflow checks the tag matches `package.json`, runs the tests, builds the
-   installer and publishes it with `latest.yml` to a GitHub release. Installed games see it on
-   their next check.
+**Releasing a version:** on GitHub, **Releases → Draft a new release**, create a new tag such as
+`v0.2.0`, write what changed (players see this text in the game) and **Publish release**. The
+**Release** workflow then builds the installer with that version number and attaches it, with
+`latest.yml`, to the release; installed games find it once that finishes (about 5 minutes). Empty
+release text is filled from the version's `CHANGELOG.md` section, if there is one. To redo a
+release: **Actions → Release → Run workflow** with its tag.
 
 The repository has to stay public, or players can't download releases. Updates are off when running
 from source (`MEGACITY_UPDATE_TEST=1 npm run desktop` checks the real releases anyway), and in

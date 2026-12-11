@@ -1,5 +1,5 @@
 // Prints the CHANGELOG.md section for a version (the release notes players see in
-// Check for updates). Exits with an error if there is none, so a release can't go out without notes.
+// Check for updates). Exits with an error if there is none. The Release workflow uses it for releases published with empty text.
 //   node tools/release-notes.mjs            -> the version in package.json
 //   node tools/release-notes.mjs 1.2.0 out.md
 import { readFileSync, writeFileSync } from 'node:fs';
