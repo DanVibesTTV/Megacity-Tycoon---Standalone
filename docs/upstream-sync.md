@@ -11,6 +11,9 @@ The sync looks at upstream commits after it that touch:
 - `games/megacity/` (logic.js, rules.js, renderer.js, board.js, card.js, manifest)
 - `tests/megacity*`, `tools/sim-megacity.mjs`
 - `core/rng.js`, `renderer/stage.js`, `renderer/dice.js`, `renderer/audio.js`
+- `showcase/` (board-view.js, showcase.js, showcase.css, index.html, games/megacity.js). Keep the
+  standalone's embed additions in showcase.js/showcase.css/index.html (`embed=1`: Close button, Esc
+  closes, `--ui-scale` zoom) and leave other games out of `showcase/games/index.json`.
 
 ## What gets ported
 

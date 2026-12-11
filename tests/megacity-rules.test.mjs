@@ -68,3 +68,26 @@ test('the Stakes page appears only where stakes are on (Classic), with its numbe
   assert.match(text, /round 10/);
   assert.match(text, /300/);
 });
+
+test('standalone rulebook: mouse controls, no chat, viewers or !commands, bankruptcy is final', () => {
+  for (const [mode, b] of books) {
+    if (!b.rules.local) continue;
+    const all = [...b.chapters.flatMap((c) => [c.title, ...c.text]), ...Object.values(b.corners).flat()].join('\n');
+    assert.doesNotMatch(all, /\bchat\b|viewer|stream|![a-z]|predict|alert/i, `${mode}: Twitch wording left in the rulebook`);
+    assert.ok(b.chapters.some((c) => c.id === 'controls'), `${mode}: no mouse controls page`);
+    const money = b.chapters.find((c) => c.id === 'money').text.join(' ');
+    assert.match(money, /final/, `${mode}: bankruptcy should be final`);
+    const glitch = b.corners.glitch.join(' ');
+    if (b.rules.glitch) assert.match(glitch, /rival in last place/);
+    const city = b.chapters.find((c) => c.id === 'chat').text.join(' ');
+    if (b.rules.council) assert.match(city, /player in last place/);
+    if (b.rules.wheel) assert.match(city, /underdog/);
+  }
+});
+
+test('the showcase ships with the app and points at this game', () => {
+  const builder = readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8');
+  assert.match(builder, /- showcase\/\*\*/);
+  const list = JSON.parse(readFileSync(new URL('../showcase/games/index.json', import.meta.url)));
+  assert.deepEqual(list.map((g) => g.id), ['megacity']);
+});

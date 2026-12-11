@@ -19,6 +19,7 @@ files:
   - games/**
   - renderer/**
   - src/**
+  - showcase/**
   - vendor/**
 asar: true
 

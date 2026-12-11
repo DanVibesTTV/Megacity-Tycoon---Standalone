@@ -103,3 +103,14 @@ button.primary:hover { filter: brightness(1.12); }
 #tip small { display: block; color: var(--dim); font-size: 12px; }
 #tip small.act { color: var(--neon-a); }
 #toast { position: fixed; z-index: 40; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2c2340; border: 1px solid var(--neon-a); border-radius: 10px; padding: 10px 16px; }
+
+/* ── rules ("?" on the menu and in the panel; F1) ── */
+.menu-card { position: relative; }
+.menu-card .help { position: absolute; top: 18px; right: 18px; width: 40px; height: 40px; border-radius: 50%; padding: 0;
+  background: #231c31; border: 2px solid var(--neon-a); color: var(--neon-a); font-size: 20px; font-weight: 800; line-height: 1;
+  box-shadow: 0 0 14px rgba(34, 211, 238, .35); }
+.menu-card .help:hover { background: #2a3550; color: #fff; }
+#btn-rules { font-weight: 800; color: var(--neon-a); }
+/* The showcase frame zooms itself with --ui-scale (src/local/rules.js passes it on). */
+#rules { position: fixed; inset: 0; z-index: 60; background: #0b0914; }
+#rules iframe { width: 100%; height: 100%; border: 0; display: block; }
