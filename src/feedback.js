@@ -6,7 +6,7 @@
 //
 // {version} anywhere in the link (or %7Bversion%7D, as Google writes it in a pre-filled link) is
 // replaced with the game version when the form opens, so answers say which build was played.
-export const FEEDBACK_FORM_URL = '';
+export const FEEDBACK_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSez-0w6Lf1yRoaQFoOLaQeIIuzEgpZ1_Ydaspvd9bw0QlBXQg/viewform?usp=pp_url&entry.1294431788=%7Bversion%7D';
 
 export function hasFeedbackForm() {
   return /^https:\/\//.test(FEEDBACK_FORM_URL);
