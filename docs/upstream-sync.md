@@ -34,6 +34,22 @@ The standalone replaces the chat mechanics (see the `local` option in `logic.js`
 If an upstream change touches one of these, the sync ports what it can, keeps the local rule,
 and lists the conflict under "Needs a decision" in the PR. It never overrides a local rule.
 
+## Rules showcase text keeps the standalone wording
+
+The rule text the showcase shows comes from `games/megacity/rules.js`; the showcase UI text
+(buttons, hints, captions) comes from `showcase/`. When upstream changes either:
+
+- Port new rules and numbers, but write them for this version: **mouse play** (click Roll or press
+  Space, click the numbered squares, build-phase square menu, buttons in the side panel), the
+  **local rules** above, and **no chat**: no `!commands`, viewers, votes by chat, backers,
+  predictions, alerts or rejoining.
+- Keep standalone wording behind `R.local` in `rules.js` (as the Glitch, City Council, Backer
+  Wheel, `controls` and bankruptcy texts are), so upstream text can sit beside it and diffs stay small.
+- Keep the "Playing with the mouse" page (`controls`) in step with the real controls in
+  `src/local/app.js`.
+- `tests/megacity-rules.test.mjs` fails on chat, viewer or `!command` wording in the local rulebook;
+  keep it passing rather than loosening it.
+
 ## Output
 
 - Something to port: one PR from a `sync/upstream-<short sha>` branch, with `npm test` passing,
