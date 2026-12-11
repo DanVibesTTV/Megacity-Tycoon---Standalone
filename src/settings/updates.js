@@ -16,6 +16,16 @@ export function updateErrorMessage(raw) {
   return 'Something went wrong while checking for updates. Try again later.';
 }
 
+// 122196750 -> "117 MB" (binary units, as Windows shows file sizes).
+export function formatSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  const mb = n / (1024 * 1024);
+  if (mb < 1024) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  return `${(mb / 1024).toFixed(1)} GB`;
+}
+
 const OFF_TEXT = {
   steam: 'Steam keeps this game up to date.',
   source: 'Running from source: updates come from git, not from here.',
@@ -25,10 +35,11 @@ const OFF_TEXT = {
 
 // What to show for an update state (desktop/updater.js) and which buttons to offer.
 // kept = the player picked "Keep playing" for this version.
-// Returns { title, text, busy, percent, showNotes, actions: [{ act, label, primary }] }.
+// Returns { title, text, size?, progress?, busy, percent, showNotes, actions: [{ act, label, primary }] }.
 export function describeUpdate(info, { kept = false } = {}) {
   const cur = info?.current ?? '?';
   const check = { act: 'update-check', label: 'Check for updates' };
+  const size = formatSize(info?.size);
   switch (info?.status) {
     case 'off':
       return { title: `Version ${cur}`, text: OFF_TEXT[info.reason] ?? OFF_TEXT.build, actions: [] };
@@ -39,16 +50,21 @@ export function describeUpdate(info, { kept = false } = {}) {
     case 'available':
       if (kept) {
         return {
-          title: `Version ${cur}`, text: `Version ${info.latest} is ready whenever you are.`,
+          title: `Version ${cur}`, text: `Version ${info.latest} is ready whenever you are.${size ? ` Download: ${size}.` : ''}`,
           actions: [{ act: 'update-now', label: `Update to ${info.latest}` }],
         };
       }
       return {
-        title: `New version: ${info.latest}`, text: `You're playing ${cur}. Here's what changed:`, showNotes: true,
+        title: `New version: ${info.latest}`, size: size ?? undefined,
+        text: `You're playing ${cur}.${size ? ` Download size: ${size}.` : ''} Here's what changed:`, showNotes: true,
         actions: [{ act: 'update-keep', label: 'Keep playing' }, { act: 'update-now', label: 'Update now', primary: true }],
       };
     case 'downloading':
-      return { title: `Downloading ${info.latest ?? 'update'}`, text: 'You can keep playing while it downloads. The game saves and restarts when it\'s done.', busy: true, percent: info.percent ?? 0, actions: [] };
+      return {
+        title: `Downloading ${info.latest ?? 'update'}`,
+        progress: size ? `${formatSize(info.transferred) ?? '0 KB'} of ${size}` : null,
+        text: 'You can keep playing while it downloads. The game saves and restarts when it\'s done.', busy: true, percent: info.percent ?? 0, actions: [],
+      };
     case 'ready':
       return { title: `Installing ${info.latest ?? 'update'}`, text: 'Saving your game and restarting…', busy: true, percent: 100, actions: [] };
     case 'error':
