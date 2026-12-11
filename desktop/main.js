@@ -21,6 +21,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
 
+// One fixed data folder (%APPDATA%\megacity-tycoon on Windows) for settings.json and the saved
+// games, whether run from source, the installer or a future Steam build. The uninstaller's
+// "delete my saved games and settings" option (build/installer.nsh) removes this folder.
+app.setPath('userData', join(app.getPath('appData'), 'megacity-tycoon'));
+
 // ── settings.json ──
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');

@@ -1,0 +1,39 @@
+# Packaging for the desktop app (electron-builder). Kept apart from the game code on purpose:
+#   npm run dist:win  -> Windows setup .exe (NSIS) in dist/
+#   npm run dist:dir  -> unpacked app folder only (what a Steam depot would ship; Steam installs it itself)
+appId: com.danvibesttv.megacitytycoon
+productName: Megacity Tycoon
+copyright: Copyright © 2026 DanVibesTTV
+directories:
+  output: dist
+  buildResources: build
+# Only what the game needs at runtime: no tests, tools, docs or build files.
+files:
+  - package.json
+  - index.html
+  - core/**
+  - desktop/**
+  - games/**
+  - renderer/**
+  - src/**
+  - vendor/**
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  # No code-signing certificate yet: Windows SmartScreen warns on first run until there is one.
+
+nsis:
+  oneClick: false                         # a real setup wizard, not a silent one-click install
+  allowToChangeInstallationDirectory: true # the "choose install folder" page
+  perMachine: false                       # default: install for the current user (no admin); the wizard offers "all users" too
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Megacity Tycoon
+  uninstallDisplayName: Megacity Tycoon
+  artifactName: Megacity-Tycoon-Setup-${version}.${ext}
+  include: build/installer.nsh             # adds the "also delete saves and settings" choice to the uninstaller
+  deleteAppDataOnUninstall: false
