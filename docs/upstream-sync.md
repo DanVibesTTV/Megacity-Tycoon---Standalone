@@ -31,6 +31,9 @@ The standalone replaces the chat mechanics (see the `local` option in `logic.js`
 - **Backer Wheel**: automatic, odds weighted to the underdog (last place gets the most tickets).
 - **Bankruptcy**: final. No rejoin.
 
+If an upstream change touches one of these, the sync ports what it can, keeps the local rule,
+and lists the conflict under "Needs a decision" in the PR. It never overrides a local rule.
+
 ## Rules showcase text keeps the standalone wording
 
 The rule text the showcase shows comes from `games/megacity/rules.js`; the showcase UI text
@@ -46,9 +49,6 @@ The rule text the showcase shows comes from `games/megacity/rules.js`; the showc
   `src/local/app.js`.
 - `tests/megacity-rules.test.mjs` fails on chat, viewer or `!command` wording in the local rulebook;
   keep it passing rather than loosening it.
-
-If an upstream change touches one of these, the sync ports what it can, keeps the local rule,
-and lists the conflict under "Needs a decision" in the PR. It never overrides a local rule.
 
 ## Output
 
