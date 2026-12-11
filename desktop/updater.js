@@ -19,7 +19,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // What the settings window shows. One object, sent whole on every change:
-//   { status, current, latest?, notes?, percent?, error?, reason? }
+//   { status, current, latest?, notes?, size?, transferred?, percent?, error?, reason? }
+// size = the installer's download size in bytes (from latest.yml).
 // status: idle | checking | latest | available | downloading | ready | error | off
 let info = { status: 'idle', current: app.getVersion() };
 let send = () => {};
@@ -56,7 +57,11 @@ async function load() {
   updater.fullChangelog = true;          // notes for every version since this one, not just the newest
   updater.logger = null;
   updater.forceDevUpdateConfig = testing;
-  updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.floor(p.percent ?? 0) }));
+  updater.on('download-progress', (p) => set({
+    status: 'downloading', percent: Math.floor(p.percent ?? 0), transferred: p.transferred,
+    // A partial (blockmap) download can be smaller than the whole installer.
+    ...(p.total ? { size: p.total } : {}),
+  }));
   updater.on('update-downloaded', () => set({ status: 'ready', percent: 100 }));
   return updater;
 }
@@ -84,13 +89,14 @@ export const updateInfo = () => info;
 
 export async function checkForUpdates() {
   if (info.status === 'off' || info.status === 'checking' || info.status === 'downloading' || info.status === 'ready') return info;
-  set({ status: 'checking', error: undefined, latest: undefined, notes: undefined, percent: undefined });
+  set({ status: 'checking', error: undefined, latest: undefined, notes: undefined, size: undefined, transferred: undefined, percent: undefined });
   try {
     const u = await load();
     const result = await u.checkForUpdates();
     const latest = result?.updateInfo?.version;
     if (!result?.isUpdateAvailable || !latest) return set({ status: 'latest', latest: latest ?? info.current });
-    return set({ status: 'available', latest, notes: notesOf(result) });
+    const size = (result.updateInfo.files ?? []).reduce((n, f) => n + (f.size ?? 0), 0) || undefined;
+    return set({ status: 'available', latest, notes: notesOf(result), size });
   } catch (err) {
     return errorInfo(err);
   }
@@ -98,7 +104,7 @@ export async function checkForUpdates() {
 
 export async function downloadUpdate() {
   if (info.status !== 'available') return info;
-  set({ status: 'downloading', percent: 0 });
+  set({ status: 'downloading', percent: 0, transferred: 0 });
   try {
     await updater.downloadUpdate();
     return set({ status: 'ready', percent: 100 });

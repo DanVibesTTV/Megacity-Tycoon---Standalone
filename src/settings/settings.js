@@ -276,6 +276,7 @@ function updatesHtml() {
         </span>
       </div>
       ${d.percent != null ? `<div class="settings-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.percent}"><i style="width:${d.percent}%"></i></div>` : ''}
+      ${d.progress ? `<p class="settings-progress-text">${esc(d.progress)} · ${d.percent}%</p>` : ''}
       ${notes.length ? `<div class="settings-notes">${notes.map((n) => `<h4>Version ${esc(n.version)}</h4>${notesHtml(n.note)}`).join('')}</div>` : ''}
       ${d.showNotes && !notes.length ? '<p class="settings-hint settings-update-text">No release notes for this version.</p>' : ''}
     </div>`;

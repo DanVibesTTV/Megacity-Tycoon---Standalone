@@ -75,3 +75,4 @@
   animation: settings-spin .8s linear infinite;
 }
 @keyframes settings-spin { to { transform: rotate(360deg); } }
+.settings-progress-text { margin: 6px 0 0; color: #a59cb8; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }

@@ -54,3 +54,18 @@ test('CHANGELOG.md has notes for the current package.json version', () => {
   const notes = changelogFor(readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8'), version);
   assert.ok(notes, `CHANGELOG.md needs a "## [${version}]" section`);
 });
+
+test('download size is shown in the offer, the reminder and while downloading', async () => {
+  const { formatSize } = await import('../src/settings/updates.js');
+  assert.equal(formatSize(122196750), '117 MB');
+  assert.equal(formatSize(5 * 1024 * 1024), '5.0 MB');
+  assert.equal(formatSize(300 * 1024), '300 KB');
+  assert.equal(formatSize(3 * 1024 ** 3), '3.0 GB');
+  assert.equal(formatSize(undefined), null);
+  const info = { status: 'available', current: '0.1.0', latest: '0.1.1', size: 122196750 };
+  assert.match(describeUpdate(info).text, /Download size: 117 MB/);
+  assert.match(describeUpdate(info, { kept: true }).text, /117 MB/);
+  assert.doesNotMatch(describeUpdate({ ...info, size: undefined }).text, /Download/);
+  const d = describeUpdate({ ...info, status: 'downloading', transferred: 40 * 1024 * 1024, percent: 34 });
+  assert.equal(d.progress, '40 MB of 117 MB');
+});
