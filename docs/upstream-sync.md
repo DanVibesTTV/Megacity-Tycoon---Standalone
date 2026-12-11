@@ -50,6 +50,15 @@ The rule text the showcase shows comes from `games/megacity/rules.js`; the showc
 - `tests/megacity-rules.test.mjs` fails on chat, viewer or `!command` wording in the local rulebook;
   keep it passing rather than loosening it.
 
+## Player pawns are standalone
+
+The pawn model in `games/megacity/renderer.js` (`makePawn`, and the pawn parts of `glow`) is the
+standalone's own: a small armoured figure whose `PLAYER_ACCENT_*` parts share one material in the
+player's colour. Do not port upstream changes to the pawn shape, size or glow over it; port other
+renderer changes around it. If upstream changes something the pawn relies on (the `userData` keys
+`body`, `shadow`, `halo`, `main`, `rim`, `accent`, the jail ring, the tags above pawns, hop or
+bankrupt animations), keep the standalone pawn working and list it under "Needs a decision".
+
 ## Output
 
 - Something to port: one PR from a `sync/upstream-<short sha>` branch, with `npm test` passing,

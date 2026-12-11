@@ -150,29 +150,133 @@ function makeCoin() {
 function makePawn(color) {
   const g = new THREE.Group();
   const body = new THREE.Group();
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1626, roughness: 0.35, metalness: 0.55 });
-  const main = new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.1, emissive: color, emissiveIntensity: 0.12 });
-  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.14, 32), dark);
-  pedestal.position.y = 0.07;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.355, 0.028, 8, 40), emissive(color, 0.5));
+
+  // Shared materials: every player-colour detail uses this ONE material instance.
+  // The game can recolour the whole pawn by changing accent.emissive.
+  const dark = new THREE.MeshStandardMaterial({
+    color: 0x171522, roughness: 0.42, metalness: 0.58
+  });
+  const armor = new THREE.MeshStandardMaterial({
+    color: 0x343044, roughness: 0.34, metalness: 0.72,
+    emissive: 0x171522, emissiveIntensity: 0.04
+  });
+  const soft = new THREE.MeshStandardMaterial({
+    color: 0x242131, roughness: 0.78, metalness: 0.12
+  });
+  // Base colour is the player colour too (not white): with a white base the lit accents wash
+  // out to white under this board's lights and the players can't be told apart.
+  const accent = new THREE.MeshStandardMaterial({
+    color,
+    emissive: new THREE.Color(color),
+    emissiveIntensity: 0.9,
+    roughness: 0.28,
+    metalness: 0.18
+  });
+
+  const addMesh = (name, geometry, material, position, scale = null) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(...position);
+    if (scale) mesh.scale.set(...scale);
+    body.add(mesh);
+    return mesh;
+  };
+
+  const addLimb = (name, a, b, radius, material, radialSegments = 8) => {
+    const start = new THREE.Vector3(...a);
+    const end = new THREE.Vector3(...b);
+    const direction = end.clone().sub(start);
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.88, radius, direction.length(), radialSegments),
+      material
+    );
+    mesh.name = name;
+    mesh.position.copy(start.clone().add(end).multiplyScalar(0.5));
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+    body.add(mesh);
+    return mesh;
+  };
+
+  // Display plinth and its player-coloured neon rim.
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.37, 0.13, 24), dark);
+  pedestal.name = 'Pawn_Pedestal';
+  pedestal.position.y = 0.065;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.022, 6, 32), accent);
+  rim.name = 'PLAYER_ACCENT_PedestalRim';
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.14;
-  const cube = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), main);
-  cube.position.y = 0.14 + 0.2;
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), main);
-  dome.position.y = 0.54;
-  body.add(pedestal, rim, cube, dome);
+  rim.position.y = 0.13;
+
+  // Boots and legs.
+  addMesh('Boot_L', new THREE.BoxGeometry(0.15, 0.105, 0.22), dark, [-0.105, 0.205, 0.035]);
+  addMesh('Boot_R', new THREE.BoxGeometry(0.15, 0.105, 0.22), dark, [0.105, 0.205, 0.035]);
+  addLimb('Leg_L', [-0.105, 0.24, 0], [-0.105, 0.49, 0], 0.065, soft);
+  addLimb('Leg_R', [0.105, 0.24, 0], [0.105, 0.49, 0], 0.065, soft);
+
+  // Compact armored jacket / torso.
+  addMesh('Torso', new THREE.CylinderGeometry(0.145, 0.205, 0.36, 7), armor, [0, 0.62, 0]);
+  addMesh('ChestPlate', new THREE.BoxGeometry(0.23, 0.19, 0.055), dark, [0, 0.67, 0.145]);
+  addMesh('Shoulder_L', new THREE.SphereGeometry(0.105, 8, 6), armor, [-0.225, 0.755, 0]);
+  addMesh('Shoulder_R', new THREE.SphereGeometry(0.105, 8, 6), armor, [0.225, 0.755, 0]);
+
+  // Arms angle slightly outward to keep a readable miniature silhouette.
+  addLimb('Arm_L', [-0.235, 0.75, 0], [-0.30, 0.49, 0.015], 0.061, soft);
+  addLimb('Arm_R', [0.235, 0.75, 0], [0.30, 0.49, 0.015], 0.061, soft);
+  addMesh('Glove_L', new THREE.SphereGeometry(0.064, 8, 6), dark, [-0.30, 0.465, 0.015]);
+  addMesh('Glove_R', new THREE.SphereGeometry(0.064, 8, 6), dark, [0.30, 0.465, 0.015]);
+
+  // Neck and helmet.
+  addMesh('Neck', new THREE.CylinderGeometry(0.055, 0.065, 0.09, 8), dark, [0, 0.84, 0]);
+  addMesh('Helmet', new THREE.SphereGeometry(0.145, 10, 8), armor, [0, 0.99, 0]);
+  addMesh('Helmet_Crown', new THREE.BoxGeometry(0.19, 0.055, 0.19), dark, [0, 1.085, -0.005]);
+
+  // All colour-coded pieces below share `accent`. Their names are stable for inspection
+  // or future GLB/procedural asset tooling.
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.174, 0.025, 6, 24), accent);
+  belt.name = 'PLAYER_ACCENT_Belt';
+  belt.rotation.x = Math.PI / 2;
+  belt.position.set(0, 0.485, 0);
+  body.add(belt);
+
+  const headband = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.018, 6, 24), accent);
+  headband.name = 'PLAYER_ACCENT_Headband';
+  headband.rotation.x = Math.PI / 2;
+  headband.position.set(0, 1.025, 0);
+  body.add(headband);
+
+  // Small visor strip, facing the board camera-facing side (+Z).
+  addMesh('PLAYER_ACCENT_Visor', new THREE.BoxGeometry(0.17, 0.035, 0.025), accent, [0, 1.005, 0.132]);
+  // Wrist cuffs use the same material, so they always match the belt and headband.
+  const cuffL = new THREE.Mesh(new THREE.TorusGeometry(0.061, 0.012, 5, 12), accent);
+  cuffL.name = 'PLAYER_ACCENT_Wrist_L';
+  cuffL.position.set(-0.30, 0.49, 0.015);
+  cuffL.rotation.x = Math.PI / 2;
+  body.add(cuffL);
+  const cuffR = cuffL.clone();
+  cuffR.name = 'PLAYER_ACCENT_Wrist_R';
+  cuffR.position.x = 0.30;
+  body.add(cuffR);
+
+  body.add(pedestal, rim);
   body.position.y = TOP;
-  body.scale.setScalar(1.3); // big enough to spot across the board
-  const shadow = blobShadow(0.7);
+  body.scale.setScalar(1.2); // big enough to spot across the board
+
+  const shadow = blobShadow(0.72);
   shadow.position.y = TOP + 0.004;
-  const halo = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.86, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.62, 0.86, 40),
+    new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.6,
+      depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending
+    })
+  );
   halo.rotation.x = -Math.PI / 2;
   halo.position.y = TOP + 0.008;
   halo.renderOrder = 2;
   halo.visible = false;
+
   g.add(shadow, halo, body);
-  g.userData = { body, shadow, halo, main, rim: rim.material };
+  g.userData = { body, shadow, halo, main: armor, rim: accent, accent };
   return g;
 }
 
@@ -454,7 +558,7 @@ export function createRenderer(stage, { seats }) {
       const tags = PLAYER_TAGS.filter(([k]) => p[k]).map(([, text]) => text);
       if (p.out || !tags.length) return;
       const s = textSprite(tags.join(' · '), colors[g], { size: 0.52 });
-      s.position.y = TOP + 1.45;
+      s.position.y = TOP + 1.75; // clears the pawn's helmet
       d.add(s);
       d.userData.tag = s;
     });
@@ -566,8 +670,8 @@ export function createRenderer(stage, { seats }) {
   let pulseToken = 0;
   function glow(d, on, k = 1) {
     const u = d.userData;
-    u.main.emissiveIntensity = on ? 0.35 + 0.5 * k : 0.12;
-    u.rim.emissiveIntensity = on ? 1.8 + 1.4 * k : 0.5;
+    u.main.emissiveIntensity = on ? 0.12 + 0.12 * k : 0.04;
+    u.accent.emissiveIntensity = on ? 1.4 + 1.2 * k : 0.9;
     u.halo.visible = on;
     u.halo.material.opacity = 0.55 + 0.45 * k;
     u.halo.scale.setScalar(1 + 0.22 * k);
