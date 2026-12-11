@@ -69,8 +69,8 @@ export const CARDS = {
     curfew: 'Curfew: the richest player goes to Detention Grid',
   },
   glitch: {
-    teleport: 'Teleport: chat picks where you land',
-    swap: 'Swap: swap cash with a player chat picks',
+    teleport: 'Teleport: land on one of 3 squares, your pick',
+    swap: 'Swap: swap cash with a player you pick',
     blackout: 'Blackout: one district charges no fees for 1 round',
     overclock: 'Overclock: your next fee received is doubled',
     reverse: 'Reverse: your next roll moves backwards',
@@ -117,6 +117,10 @@ export const DEFAULT_RULES = {
   trading: 'exchange',       // 'exchange' | 'payday' | 'both' | 'off'
   council: true,
   councilVote: 'side',       // 'side' = chat votes while play goes on (core side votes); 'turn' = play pauses
+  // Standalone (no chat): Glitch cards are picked by the last-place rival, the City Council event by the
+  // last-place player at the start of each round, and Backer Wheel tickets go by rank (last place most).
+  // false = the original Twitch rules (crowd votes, side votes, viewer backers).
+  local: true,
   glitch: true,
   wheel: true,
   wheelEvery: [3, 5],
@@ -381,7 +385,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     events.push({ type: 'round', round: s.round });
     if (R.maxRounds && s.round > R.maxRounds) { s.endDue = true; return; }
     log.push(`Round ${s.round}${R.maxRounds ? ` / ${R.maxRounds}` : ''}`);
-    if (R.council && R.councilVote === 'side') {
+    if (R.council && R.councilVote === 'side' && !R.local) {
       // A vote still open from last round takes its fallback now, then the new one opens.
       if (s.sideVote) { const old = s.sideVote; s.sideVote = null; applyCouncil(old.events[old.fallback], events, log); }
       s.sideVote = { id: s.round, events: drawCouncil(), fallback: rng.int(0, 2) };
@@ -389,8 +393,18 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     if (R.wheel && s.round >= s.wheelNext) spinWheel(events, log);
   }
 
+  // Last place by net worth among cands; ties rotate with rot.
+  function lastPlace(cands, rot = 0) {
+    const low = Math.min(...cands.map(netWorth));
+    const tied = cands.filter((g) => netWorth(g) === low);
+    return tied[rot % tied.length];
+  }
+
+  // Local Backer Wheel: the leader gets 1 ticket, each place below one more (equal net worth, equal tickets).
+  const rankTickets = (g) => 1 + alive().filter((o) => netWorth(o) > netWorth(g)).length;
+
   function spinWheel(events, log) {
-    const tickets = alive().map((g) => ({ seat: g, n: Math.max(0, Math.floor(s.backers[g] ?? 0)) }));
+    const tickets = alive().map((g) => ({ seat: g, n: R.local ? rankTickets(g) : Math.max(0, Math.floor(s.backers[g] ?? 0)) }));
     const total = tickets.reduce((a, t) => a + t.n, 0);
     if (!total) { s.wheelNext = s.round + 1; return; }
     let r = rng.int(1, total);
@@ -502,7 +516,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
         if (R.glitch) {
           const cards = [];
           while (cards.length < 3) { const c = draw('glitch'); if (!cards.includes(c)) cards.push(c); }
-          s.pending = { seat: g, cards };
+          s.pending = { seat: g, cards, picker: R.local ? lastPlace(alive().filter((o) => o !== g), s.round) : null };
           s.fallback = rng.int(0, 2);
           s.phase = 'glitch';
         }
@@ -571,9 +585,9 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     }
   }
 
-  function applyGlitch(g, card, events, log) {
-    events.push({ type: 'glitch', seat: g, card });
-    log.push(`Chat picked ${CARDS.glitch[card]}`);
+  function applyGlitch(g, card, events, log, picker = null) {
+    events.push({ type: 'glitch', seat: g, card, picker });
+    log.push(`${picker != null ? name(picker) : 'Chat'} picked ${CARDS.glitch[card]}`);
     s.phase = 'build';
     switch (card) {
       case 'teleport': {
@@ -642,7 +656,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     s.pending = null;
     if (s.councilDue) {
       s.councilDue = false;
-      s.pending = { events: drawCouncil() };
+      s.pending = { events: drawCouncil(), picker: R.local ? lastPlace(alive(), s.round) : null };
       s.fallback = rng.int(0, 2);
       s.phase = 'council';
       return;
@@ -797,16 +811,35 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
         const { deck, cards } = s.pending;
         return { seat: g, kind: 'pickCard', prompt: `${who}: pick a card`, layout: 'list', options: cards.map((c) => ({ label: CARDS[deck][c], data: c })) };
       }
-      case 'glitch':
-        return { seat: null, crowd: true, kind: 'glitch', seconds: R.glitchSeconds, prompt: `GLITCH! Chat, pick what happens to ${name(s.pending.seat)}`, layout: 'list', options: s.pending.cards.map((c) => ({ label: CARDS.glitch[c], data: c })) };
-      case 'glitchTeleport':
-        return { seat: null, crowd: true, kind: 'glitchTeleport', seconds: R.glitchSeconds, prompt: `Chat, where does ${name(s.pending.seat)} land?`, layout: 'list', options: s.pending.squares.map((i) => ({ label: `${i}: ${sqName(i)}`, data: i })) };
-      case 'glitchSwap':
-        return { seat: null, crowd: true, kind: 'glitchSwap', seconds: R.glitchSeconds, layout: 'list', prompt: `Chat, who swaps cash with ${name(s.pending.seat)}?`, options: s.pending.targets.map((o) => ({ label: `${name(o)} (${P(o).cash})`, data: o })) };
-      case 'glitchCoin':
-        return { seat: null, crowd: true, kind: 'glitchCoin', seconds: R.glitchSeconds, prompt: `Jackpot or bust for ${name(s.pending.seat)}: heads or tails?`, options: [{ label: 'Heads', alias: 'heads' }, { label: 'Tails', alias: 'tails' }] };
-      case 'council':
-        return { seat: null, crowd: true, kind: 'council', seconds: R.voteSeconds, prompt: `City Council, round ${s.round}: vote for this round's event`, layout: 'list', options: s.pending.events.map((e) => ({ label: councilText(e), data: e })) };
+      case 'glitch': {
+        const { picker, seat: t } = s.pending;
+        const options = s.pending.cards.map((c) => ({ label: CARDS.glitch[c], data: c }));
+        if (R.local) return { seat: picker, kind: 'glitch', prompt: `GLITCH! ${name(picker)}, pick what happens to ${name(t)}`, layout: 'list', options };
+        return { seat: null, crowd: true, kind: 'glitch', seconds: R.glitchSeconds, prompt: `GLITCH! Chat, pick what happens to ${name(t)}`, layout: 'list', options };
+      }
+      case 'glitchTeleport': {
+        const t = s.pending.seat;
+        const options = s.pending.squares.map((i) => ({ label: `${i}: ${sqName(i)}`, data: i }));
+        if (R.local) return { seat: t, kind: 'glitchTeleport', prompt: `${name(t)}: where do you land?`, layout: 'list', options };
+        return { seat: null, crowd: true, kind: 'glitchTeleport', seconds: R.glitchSeconds, prompt: `Chat, where does ${name(t)} land?`, layout: 'list', options };
+      }
+      case 'glitchSwap': {
+        const t = s.pending.seat;
+        const options = s.pending.targets.map((o) => ({ label: `${name(o)} (${P(o).cash})`, data: o }));
+        if (R.local) return { seat: t, kind: 'glitchSwap', prompt: `${name(t)}: who do you swap cash with?`, layout: 'list', options };
+        return { seat: null, crowd: true, kind: 'glitchSwap', seconds: R.glitchSeconds, layout: 'list', prompt: `Chat, who swaps cash with ${name(t)}?`, options };
+      }
+      case 'glitchCoin': {
+        const t = s.pending.seat;
+        const options = [{ label: 'Heads', alias: 'heads' }, { label: 'Tails', alias: 'tails' }];
+        if (R.local) return { seat: t, kind: 'glitchCoin', prompt: `${name(t)}: jackpot or bust, call it: heads or tails?`, options };
+        return { seat: null, crowd: true, kind: 'glitchCoin', seconds: R.glitchSeconds, prompt: `Jackpot or bust for ${name(t)}: heads or tails?`, options };
+      }
+      case 'council': {
+        const options = s.pending.events.map((e) => ({ label: councilText(e), data: e }));
+        if (R.local) return { seat: s.pending.picker, kind: 'council', prompt: `City Council, round ${s.round}: ${name(s.pending.picker)} (last place) picks this round's event`, layout: 'list', options };
+        return { seat: null, crowd: true, kind: 'council', seconds: R.voteSeconds, prompt: `City Council, round ${s.round}: vote for this round's event`, layout: 'list', options };
+      }
       case 'build':
         return { seat: g, kind: 'build', prompt: `${who} (${p.cash} cr): pick an action`, layout: 'list', options: buildMenu(g) };
       case 'pickBuild':
@@ -983,9 +1016,9 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
         break;
       }
       case 'glitch': {
-        const target = s.pending.seat;
+        const { seat: target, picker } = s.pending;
         s.pending = null;
-        applyGlitch(target, opt.data, events, log);
+        applyGlitch(target, opt.data, events, log, picker);
         break;
       }
       case 'glitchTeleport': {
@@ -1306,6 +1339,47 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
 
   const CARD_VALUE = { crate: 100, bail: 40, insider: 60, fence: 30, permit: 50, voucher: 60, shield: 30, baddeal: -50, collector: -60, stimulus: 50, audit: -40, zoning: 0, merger: 10, boom: 10, curfew: -10 };
 
+  // Local rules: a bot picks a Glitch card against the lander, its own Glitch follow-ups, and Council events for itself.
+  function glitchHarm(card, t) {
+    const richest = alive().every((o) => o === t || P(o).cash <= P(t).cash);
+    switch (card) {
+      case 'swap': return richest ? 100 : -100; // the lander picks the swap partner
+      case 'reverse': return 40;
+      case 'blackout': return 20;
+      case 'jackpot': return -50;               // expected +50 for the lander
+      case 'overclock': return -60;
+      case 'teleport': return -70;              // the lander picks from 3 squares
+      default: return 0;
+    }
+  }
+  function councilValue(e, g) {
+    const others = alive().filter((o) => o !== g);
+    const avg = (t) => others.reduce((a, o) => a + typeCount(o, t), 0) / Math.max(1, others.length);
+    switch (e.kind) {
+      case 'rentcap': { const mine = DISTRICT_SQUARES[e.district].filter((i) => s.owner[i] === g).length; const theirs = DISTRICT_SQUARES[e.district].filter((i) => s.owner[i] >= 0 && s.owner[i] !== g).length; return 15 * (theirs - mine); }
+      case 'construction': return DISTRICTS.some((_, d) => ownsDistrict(g, d)) ? 40 : 0;
+      case 'taxholiday': return 20;
+      case 'transitstrike': return 15 * (avg('transit') - typeCount(g, 'transit'));
+      case 'dataleak': return 10 * (avg('data') - typeCount(g, 'data'));
+      case 'foodshortage': return 20 * (typeCount(g, 'food') - avg('food'));
+      case 'crackdown': return P(g).cash < 300 ? 30 : 10;
+      case 'goldrush': return 35;
+      default: return 0;
+    }
+  }
+  function botLocalPick(g, d) {
+    const best = (score) => d.options.reduce((b, o, k) => (score(o, k) > score(d.options[b], b) ? k : b), 0);
+    switch (s.phase) {
+      case 'glitch': return best((o) => glitchHarm(o.data, s.pending.seat));
+      case 'glitchTeleport': // land on own or unowned property, else anywhere but a rival's priciest fee
+        return best((o) => { const o2 = s.owner[o.data]; return o2 === g ? 2 : o2 === -1 && SQUARES[o.data].kind === 'property' ? (P(g).cash >= SQUARES[o.data].price ? 3 : 1) : o2 >= 0 ? -fee(o.data) : 0; });
+      case 'glitchSwap': return best((o) => P(o.data).cash);
+      case 'glitchCoin': return rng.int(0, 1);
+      case 'council': return best((o) => councilValue(o.data, g));
+      default: return 0;
+    }
+  }
+
   function botChoice() {
     const d = decision();
     if (!d) return 0;
@@ -1325,7 +1399,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
         const [a, b] = s.pending.cards;
         return (CARD_VALUE[b] ?? 0) > (CARD_VALUE[a] ?? 0) ? 1 : 0;
       }
-      case 'glitch': case 'glitchTeleport': case 'glitchSwap': case 'glitchCoin': case 'council': return s.fallback;
+      case 'glitch': case 'glitchTeleport': case 'glitchSwap': case 'glitchCoin': case 'council':
+        return R.local ? botLocalPick(g, d) : s.fallback;
       case 'build': return botBuild(g);
       case 'permit': {
         const d0 = botPermit(g);

@@ -27,7 +27,9 @@ function cornerText(R) {
       `After ${R.detentionTurns} failed tries you pay ${R.bail} and move with your last roll.`,
     ],
     glitch: R.glitch
-      ? ['The city glitches: **chat votes** between three Glitch cards, and the winning one happens to you.']
+      ? [R.local
+        ? 'The city glitches: the **rival in last place** picks one of three Glitch cards, and it happens to you. Any follow-up choice (where you land, who you swap with, heads or tails) is yours.'
+        : 'The city glitches: **chat votes** between three Glitch cards, and the winning one happens to you.']
       : ['Glitch cards are off in this mode: nothing happens here.'],
     lounge: exchange
       ? ['**Property Exchange**: landing here lets you **offer a trade** to a rival in your build phase.']
@@ -151,7 +153,7 @@ export function rulebook(rules = {}) {
     {
       id: 'cards', title: 'Cards',
       text: ['**Black Market** (square 5) and **Corp Directive** (square 25) draw a card.',
-        ...(R.glitch ? ['On **Glitch** (square 15) chat picks one of three Glitch cards for you.'] : [])],
+        ...(R.glitch ? [R.local ? 'On **Glitch** (square 15) the rival in last place picks one of three Glitch cards for you.' : 'On **Glitch** (square 15) chat picks one of three Glitch cards for you.'] : [])],
       focus: { squares: [cornerSq('blackmarket'), cornerSq('directive'), ...(R.glitch ? [cornerSq('glitch')] : [])] },
     },
     {
@@ -160,8 +162,12 @@ export function rulebook(rules = {}) {
       focus: { squares: [cornerSq('sweep'), cornerSq('detention')] },
     },
     {
-      id: 'chat', title: 'Chat and the city',
-      text: [
+      id: 'chat', title: R.local ? 'The city' : 'Chat and the city',
+      text: R.local ? [
+        ...(R.council ? ['Every round the **City Council** offers three events (rent caps, strikes, booms …) and the **player in last place** by net worth picks one. Ties take turns.'] : []),
+        ...(R.wheel ? ['Every few rounds the **Backer Wheel** spins for a **double Payday**. The underdog has the best odds: the leader gets 1 ticket and each place below gets one more.'] : []),
+        ...(!R.council && !R.wheel ? ['City events are off in this mode.'] : []),
+      ] : [
         ...(R.council ? ['Every round the **City Council** offers three events and **chat votes** with !vote 1–3 (rent caps, strikes, booms …).'] : []),
         ...(R.wheel ? ['Viewers can **back a player** with !back <colour>. Every few rounds the **Backer Wheel** spins: the more backers, the better the odds of a **double Payday**.'] : []),
         ...(!R.council && !R.wheel ? ['Chat events are off in this mode.'] : []),
