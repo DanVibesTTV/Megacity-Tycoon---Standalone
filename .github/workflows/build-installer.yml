@@ -32,14 +32,23 @@ jobs:
       - name: Install, check, uninstall (silent)
         shell: pwsh
         run: |
+          # Per-machine install: no /D, so this checks the default folder too. The runner is admin,
+          # so the UAC step passes silently.
           $setup = Get-ChildItem dist/Megacity-Tycoon-Setup-*.exe | Select-Object -First 1
-          $dir = Join-Path $env:RUNNER_TEMP 'Megacity Install Test'
-          Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$dir" -Wait
-          if (-not (Test-Path (Join-Path $dir 'Megacity Tycoon.exe'))) { throw "game exe not installed in $dir" }
-          $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+          $dir = Join-Path $env:ProgramFiles 'Megacity Tycoon'
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          if (-not (Test-Path (Join-Path $dir 'Megacity Tycoon.exe'))) { throw "game exe not installed in default folder $dir" }
+          $key = Get-ChildItem 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
             Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -like 'Megacity Tycoon*' }
-          if (-not $key) { throw 'no Apps & Features entry' }
+          if (-not $key) { throw 'no all-users Apps & Features entry' }
           Write-Host "Apps & Features entry: $((Get-ItemProperty $key.PSPath).DisplayName)"
+          if (-not (Test-Path (Join-Path $dir 'resources\elevate.exe'))) { throw 'elevate.exe missing: in-game updates could not ask for admin' }
+          # latest.yml tells electron-updater to run the update installer elevated.
+          $latest = 'dist/latest.yml'
+          if (Test-Path $latest) {
+            if (-not (Select-String -Path $latest -Pattern 'isAdminRightsRequired: true' -Quiet)) { throw 'latest.yml lacks isAdminRightsRequired: true' }
+            Write-Host 'latest.yml asks for admin rights: OK'
+          } else { Write-Warning 'no dist/latest.yml to check' }
           $data = Join-Path $env:APPDATA 'megacity-tycoon'
           New-Item -ItemType Directory -Force $data | Out-Null
           '{}' | Set-Content (Join-Path $data 'settings.json')

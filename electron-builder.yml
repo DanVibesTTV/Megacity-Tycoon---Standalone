@@ -33,7 +33,13 @@ win:
 nsis:
   oneClick: false                         # a real setup wizard, not a silent one-click install
   allowToChangeInstallationDirectory: true # the "choose install folder" page
-  perMachine: false                       # default: install for the current user (no admin); the wizard offers "all users" too
+  # Install for all users into C:\Program Files\Megacity Tycoon (the folder page still lets players
+  # pick another one). Windows asks for admin permission (UAC) once at install, uninstall and on each
+  # in-game update. Saves and settings are NOT in the install folder: they stay per player in
+  # %APPDATA%\megacity-tycoon (desktop/main.js). An older per-user install (AppData\Local\Programs)
+  # is removed by the new installer, keeping the saves.
+  perMachine: true
+  packElevateHelper: true                 # ships elevate.exe; electron-updater uses it to run the update installer as admin
   createDesktopShortcut: always
   createStartMenuShortcut: true
   shortcutName: Megacity Tycoon
