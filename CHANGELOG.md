@@ -6,6 +6,10 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **How to play:** click the **?** at the top right of the main menu (or in the game panel, or press F1)
+  for the illustrated rules: click any square, district or chapter on the board, or **Step through**
+  them page by page. The game waits while the rules are open.
+
 ## [0.1.0] - 2026-12-11
 
 First PC version.

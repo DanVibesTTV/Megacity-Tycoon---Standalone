@@ -4,6 +4,7 @@
 // Mouse: click a highlighted board square to buy it, build on it or sell it (a small menu
 // opens when one square offers several actions), or click a button in the side panel.
 // Keyboard: 1–9 pick the numbered buttons, Space / Enter rolls or takes the only choice.
+// The "?" (main menu, top right; side panel in a game) or F1 opens the rules showcase.
 
 import * as THREE from 'three';
 import { Stage } from '../../renderer/stage.js';
@@ -13,6 +14,7 @@ import { SQUARES, DISTRICTS, TYPE_NAMES } from '../../games/megacity/logic.js';
 import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
 import { Sfx } from '../../renderer/audio.js';
+import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
@@ -54,6 +56,7 @@ function renderMenu() {
   const seatOf = (id) => SEATS.find((s) => s.id === id) ?? SEATS[0];
   menu.innerHTML = `
     <div class="menu-card">
+      <button class="help" title="How to play (F1)" aria-label="How to play">?</button>
       <h1><span>Megacity</span> Tycoon</h1>
       <p class="tag">${esc('Buy the neon city: build towers in a district, or rule one trade across all of them.')}</p>
       ${list.length ? `<section class="continue"><h2>Continue</h2>${list.map((s) => `
@@ -102,6 +105,7 @@ function wireMenu() {
     if (!t) return;
     const row = t.closest('.player-row');
     const k = row ? Number(row.dataset.k) : -1;
+    if (t.classList.contains('help')) return openRules(rulesFor());
     if (t.dataset.slot) return continueGame(t.dataset.slot);
     if (t.classList.contains('settings')) return openSettings();
     if (t.classList.contains('quit')) return quitGame();
@@ -217,6 +221,7 @@ async function play(match) {
 async function loop(token) {
   const { match, view } = current;
   for (;;) {
+    await whenRulesClosed(); // the game waits while the rules are open
     if (token !== runToken) return;
     const d = match.decision();
     if (!d) return finish(token);
@@ -238,6 +243,7 @@ async function loop(token) {
       }
     } else {
       await wait(who === 'city' ? SPEEDS[speed].city : SPEEDS[speed].bot);
+      await whenRulesClosed();
       index = match.autoChoice(d);
       if (who === 'city') addLog(`The city decides: ${match.text(d.options[index]?.label ?? '')}`, 'city');
     }
@@ -359,12 +365,16 @@ function renderDecision(d, { busy = false } = {}) {
     <div class="opts ${d.layout === 'list' || d.options.length > 3 ? 'list' : ''}">${buttons}</div>`;
 }
 
+// The rules of the game on screen (its mode), or of the mode picked in the menu.
+function rulesFor() { return current ? { modeId: current.match.modeId } : { modeId: setup.modeId, chapter: 'goal' }; }
+
 function wirePanel() {
   $('#decision').addEventListener('click', (e) => {
     const b = e.target.closest('button.opt');
     if (b && !b.disabled) pick(Number(b.dataset.i));
   });
   $('#btn-settings').onclick = () => openSettings();
+  $('#btn-rules').onclick = () => openRules({ modeId: current?.match.modeId });
   $('#btn-save').onclick = () => {
     if (!current) return;
     saves.put('manual', current.match.save());
@@ -380,7 +390,10 @@ function wirePanel() {
   sp.onclick = () => { speed = speed === 'fast' ? 'normal' : 'fast'; store.set(SPEED_KEY, speed); label(); };
 
   window.addEventListener('keydown', (e) => {
-    if (!current || !picker || e.target.closest?.('input, textarea')) return;
+    if (e.key === 'F1') { e.preventDefault(); toggleRules(rulesFor()); }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (!current || !picker || rulesOpen() || e.target.closest?.('input, textarea')) return;
     if (e.key === 'Escape') return closePopup();
     const d = picker.decision;
     const visible = d.options.map((o, i) => (o.hidden ? -1 : i)).filter((i) => i !== -1);

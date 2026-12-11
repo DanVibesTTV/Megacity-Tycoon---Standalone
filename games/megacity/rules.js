@@ -1,5 +1,5 @@
-// Megacity Tycoon rulebook — the rules as data, for the Rules showcase (showcase/) and, later, a
-// "Rules" tab in the game browser. Every number comes from DEFAULT_RULES merged with the picked
+// Megacity Tycoon rulebook — the rules as data, for the Rules showcase (showcase/), which the "?"
+// on the main menu and in the game's side panel opens. Every number comes from DEFAULT_RULES merged with the picked
 // mode's rules, so a balance change in logic.js updates the rulebook too. tests/megacity-rules.test.mjs
 // fails when a square, card or council event has no rule text here.
 //
@@ -56,7 +56,7 @@ function tradeText(R) {
   if (!where) return ['Trading is off in this mode.'];
   return [
     `You can offer a trade ${where}.`,
-    'A trade swaps **one of your properties for one of theirs**, with optional cash on top. The rival accepts or declines.',
+    `A trade swaps **one of your properties for one of theirs**, with optional cash on top. The rival accepts or declines${R.local ? ' (a human rival takes the mouse to answer)' : ''}.`,
     'Properties in a district with apartments cannot be traded.',
     ...(!R.tradeCompletes ? ['A trade may not hand anyone the 4th property of a district.'] : []),
   ];
@@ -80,12 +80,23 @@ export function rulebook(rules = {}) {
     },
     {
       id: 'turn', title: 'Your turn',
-      text: ['**Roll two dice** and move clockwise. Doubles let you roll again; a **third double** in a row sends you to Detention Grid.',
+      text: [R.local ? '**Click Roll** (or press Space) to roll two dice and move clockwise. Doubles let you roll again; a **third double** in a row sends you to Detention Grid.'
+          : '**Roll two dice** and move clockwise. Doubles let you roll again; a **third double** in a row sends you to Detention Grid.',
         'Land on an **unowned property** to buy it at its price, or pass.',
         'Land on a **rival\'s property** and you pay them its fee.',
         'Afterwards you get a **build phase**: build, upgrade, sell or trade, then end your turn.'],
       focus: { squares: [0] },
     },
+    ...(R.local ? [{
+      id: 'controls', title: 'Playing with the mouse',
+      text: [
+        'Everyone plays at this screen and takes the mouse on their turn. The **side panel** on the right shows the players, whose turn it is and their choices.',
+        'When squares on the board get a **numbered ring**, click one (or press its number) to choose it, for example the property you landed on to buy it. Hover any square to see its price and owner.',
+        'In your **build phase**, click one of your squares for a small menu (build, sell …), or use the buttons in the panel. Click **End turn** when you are done.',
+        'Keys: **Space** rolls, **1–9** press the numbered buttons. **Save** keeps the game for later, **⚙** (F10) opens the settings, **?** (F1) opens these rules.',
+      ],
+      focus: { all: true },
+    }] : []),
     { id: 'payday', title: 'Payday Uplink', text: corners.payday, focus: { squares: [0] } },
     {
       id: 'districts', title: 'Districts',
@@ -179,7 +190,8 @@ export function rulebook(rules = {}) {
       id: 'money', title: 'Raising cash',
       text: [`In your build phase you can **liquidate**: sell apartments or properties back to the bank for **${pct(R.sellRate)}**.`,
         'If you owe more than you have, you must sell until you can pay, or go bankrupt.',
-        ...(R.rejoin ? [`Bankrupt seats can be retaken by a new player with ${R.rejoinCash} credits.`] : [])],
+        ...(R.rejoin ? [`Bankrupt seats can be retaken by a new player with ${R.rejoinCash} credits.`]
+          : ['Bankruptcy is **final**: you are out for the rest of the game, and there is no way back in.'])],
       focus: {},
     },
   ];

@@ -31,6 +31,10 @@ dot to change colour) and press **Start game**. Players take turns at the same s
 - **Saving:** the game autosaves every round. **Save** keeps a separate copy; **Menu** returns to
   the main menu and keeps the game, and **Continue** on the main menu picks either one up again.
 - **Bots:** the top-right button switches bots between slow (easy to follow) and fast.
+- **Rules:** the **?** at the top right of the main menu, the **?** in the game panel, or **F1**
+  opens the illustrated rules: a clickable board with every rule chapter, square details, cards
+  and events, and **Step through** for a page-by-page tour. The game waits while it is open;
+  **Esc**, **F1** or **Close** goes back.
 
 ### Desktop app
 
@@ -122,7 +126,8 @@ The paths match the original repository, so changes there are easy to compare an
 |---|---|
 | `games/megacity/logic.js` | the rules, pure logic (no DOM), runs in Node tests |
 | `games/megacity/renderer.js`, `board.js`, `card.js` | Three.js visuals |
-| `games/megacity/rules.js` | the rulebook pages |
+| `games/megacity/rules.js` | the rulebook pages (standalone wording when `rules.local` is on) |
+| `showcase/` | the Rules showcase from the original repo (board view, Megacity adapter); `src/local/rules.js` opens it from the "?" |
 | `games/megacity/manifest.json` | seats, modes (Quick, Full, Classic) and default rules |
 | `core/rng.js` | seeded RNG, so games replay from their seed |
 | `renderer/stage.js`, `renderer/dice.js`, `renderer/audio.js` | shared Three.js stage, dice and sound effects |
