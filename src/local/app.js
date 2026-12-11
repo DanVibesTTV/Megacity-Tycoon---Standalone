@@ -511,6 +511,14 @@ function toast(text) {
 
 // ── Boot ──
 
+// Autosave whenever the page is about to go away (closing the window, or display settings
+// reopening it), so an unfinished game can always be continued.
+function autosaveNow() {
+  if (current && current.match.decision()) saves.put('auto', current.match.save());
+}
+window.addEventListener('megacity:before-reload', autosaveNow);
+window.addEventListener('beforeunload', autosaveNow);
+
 await mountSettings({ button: false }); // loads and applies display settings; F10, Alt+Enter
 wireMenu();
 wirePanel();
