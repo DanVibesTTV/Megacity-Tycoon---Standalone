@@ -1,0 +1,6 @@
+# Used only by `MEGACITY_UPDATE_TEST=1 npm run desktop` (desktop/updater.js). Installed games get
+# the same settings from electron-builder.yml's publish block.
+provider: github
+owner: DanVibesTTV
+repo: Megacity-Tycoon---Standalone
+updaterCacheDirName: megacity-tycoon-updater

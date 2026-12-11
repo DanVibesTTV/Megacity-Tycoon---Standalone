@@ -52,3 +52,26 @@
 .settings-volume output { width: 44px; text-align: right; color: #efeaf7; font-variant-numeric: tabular-nums; }
 .settings-check input { accent-color: #e879f9; width: 16px; height: 16px; vertical-align: -3px; margin: 0 6px 0 0; cursor: pointer; }
 .settings-card input:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
+
+/* Updates section (desktop app) */
+.settings-update { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: #120e1b; border: 1px solid #2e2640; }
+.settings-update.error { border-color: #f87171; }
+.settings-update-head { display: flex; align-items: center; gap: 12px; }
+.settings-update-head > span:first-child { flex: 1; line-height: 1.45; }
+.settings-update-text { color: #a59cb8; font-size: 14px; }
+.settings-update-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.settings-progress { margin-top: 10px; height: 8px; border-radius: 4px; background: #231c31; overflow: hidden; }
+.settings-progress i { display: block; height: 100%; background: #e879f9; transition: width .2s; }
+.settings-notes {
+  margin-top: 12px; max-height: 220px; overflow: auto; padding: 4px 12px; border-radius: 10px; background: #1b1626;
+  font-size: 14px; line-height: 1.5; color: #d8d0e6;
+}
+.settings-notes h4 { margin: 10px 0 4px; color: #22d3ee; font-size: 14px; }
+.settings-notes h5 { margin: 8px 0 2px; font-size: 13px; color: #efeaf7; }
+.settings-notes ul, .settings-notes ol { margin: 4px 0; padding-left: 20px; }
+.settings-notes p { margin: 4px 0; }
+.settings-spinner {
+  width: 18px; height: 18px; border-radius: 50%; border: 2px solid #3a3050; border-top-color: #e879f9;
+  animation: settings-spin .8s linear infinite;
+}
+@keyframes settings-spin { to { transform: rotate(360deg); } }

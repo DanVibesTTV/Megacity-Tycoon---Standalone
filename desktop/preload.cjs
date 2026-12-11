@@ -9,4 +9,12 @@ contextBridge.exposeInMainWorld('megacityDesktop', {
   setSettings: (settings) => ipcRenderer.invoke('settings:set', settings),
   onSettingsChanged: (fn) => { ipcRenderer.on('settings:changed', (_e, state) => fn(state)); },
   quit: () => ipcRenderer.invoke('app:quit'),
+  // Check for updates (desktop/updater.js). Each call answers with the update state.
+  updates: {
+    get: () => ipcRenderer.invoke('update:get'),
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    install: () => ipcRenderer.invoke('update:install'),
+    onChange: (fn) => { ipcRenderer.on('update:changed', (_e, info) => fn(info)); },
+  },
 });

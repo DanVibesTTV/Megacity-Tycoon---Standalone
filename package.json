@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "description": "Megacity Tycoon: a standalone PC board game (Three.js), mouse-driven, no Twitch needed.",
+  "distribution": "github",
   "scripts": {
     "serve": "node tools/serve.mjs",
     "desktop": "electron .",
     "test": "node --test tests/*.test.mjs",
     "sim": "node tools/sim-megacity.mjs",
-    "dist:win": "electron-builder --win nsis",
-    "dist:dir": "electron-builder --dir"
+    "dist:win": "electron-builder --win nsis --publish never",
+    "dist:dir": "electron-builder --dir --publish never",
+    "dist:steam": "electron-builder --dir --publish never -c.extraMetadata.distribution=steam",
+    "release:notes": "node tools/release-notes.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -20,5 +23,8 @@
     "electron-builder": "^26.18.0"
   },
   "main": "desktop/main.js",
-  "author": "DanVibesTTV"
+  "author": "DanVibesTTV",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
 }

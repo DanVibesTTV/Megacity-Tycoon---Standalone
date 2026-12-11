@@ -19,11 +19,16 @@
 // Before a change that reopens the desktop window (to or from Borderless on Windows/Linux),
 // window gets a 'megacity:before-reload' event, so a running game can be autosaved; before
 // "Quit game" it gets 'megacity:before-quit'.
+//
+// Desktop app only: an Updates section with Check for updates (desktop/updater.js). A new version
+// shows its release notes and offers Update now or Keep playing. Update now downloads it, then
+// fires 'megacity:before-quit' (autosave) and restarts into the new version.
 
 import {
   WINDOW_MODES, UI_SCALES, FPS_CAPS, DEFAULT_SETTINGS, sanitizeSettings,
   resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor,
 } from './display.js';
+import { describeUpdate } from './updates.js';
 
 const STORE_KEY = 'megacity.display.v1';
 const REVERT_SECONDS = 15;
@@ -33,6 +38,8 @@ let state = null; // { settings, screen, resolution, resolutions, platform }
 let stage = null;
 let root = null;
 let listeners = new Set();
+let update = null;   // update state from the desktop app, or null (browser, or no updater)
+let keptVersion = null; // "Keep playing" was picked for this version
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -110,6 +117,10 @@ export async function mountSettings({ button = true, hotkeys = true } = {}) {
   apply();
   window.addEventListener('resize', apply);
   desktop?.onSettingsChanged?.((s) => { state = s; apply(); render(); });
+  if (desktop?.updates) {
+    update = await desktop.updates.get().catch(() => null);
+    desktop.updates.onChange(onUpdate);
+  }
   if (!desktop) document.addEventListener('fullscreenchange', () => {
     const mode = document.fullscreenElement ? 'fullscreen' : 'windowed';
     if (mode !== state.settings.windowMode) save({ ...state.settings, windowMode: mode }).then((s) => { state = s; apply(); render(); });
@@ -233,6 +244,7 @@ function render() {
         </label>
         <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen</p>
       </section>
+      ${update ? `<section class="settings-updates">${updatesHtml()}</section>` : ''}
       ${revert ? `
       <div class="settings-confirm" role="alertdialog">
         <b>Keep these display settings?</b> Going back in <span class="settings-left">${left}</span> s.
@@ -246,6 +258,72 @@ function render() {
         <button class="primary" data-act="apply" ${changed ? '' : 'disabled'}>Apply</button>
       </footer>`}
     </div>`;
+}
+
+// ── updates (desktop app) ──
+
+function updatesHtml() {
+  const d = describeUpdate(update, { kept: keptVersion && keptVersion === update.latest });
+  const notes = d.showNotes ? (update.notes ?? []) : [];
+  return `
+    <h3>Updates</h3>
+    <div class="settings-update${d.error ? ' error' : ''}" aria-live="polite">
+      <div class="settings-update-head">
+        <span><b>${esc(d.title)}</b>${d.text ? `<br><span class="settings-update-text">${esc(d.text)}</span>` : ''}</span>
+        <span class="settings-update-actions">
+          ${d.busy && d.percent == null ? '<span class="settings-spinner" aria-hidden="true"></span>' : ''}
+          ${d.actions.map((a) => `<button data-act="${a.act}"${a.primary ? ' class="primary"' : ''}>${esc(a.label)}</button>`).join('')}
+        </span>
+      </div>
+      ${d.percent != null ? `<div class="settings-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.percent}"><i style="width:${d.percent}%"></i></div>` : ''}
+      ${notes.length ? `<div class="settings-notes">${notes.map((n) => `<h4>Version ${esc(n.version)}</h4>${notesHtml(n.note)}`).join('')}</div>` : ''}
+      ${d.showNotes && !notes.length ? '<p class="settings-hint settings-update-text">No release notes for this version.</p>' : ''}
+    </div>`;
+}
+
+// Release notes come from the GitHub release (HTML). Only plain formatting is kept: no links,
+// images, scripts or styles, and no attributes.
+const NOTE_TAGS = new Set(['P', 'UL', 'OL', 'LI', 'STRONG', 'B', 'EM', 'I', 'CODE', 'BR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
+function notesHtml(raw) {
+  const text = String(raw ?? '');
+  if (!/<[a-z][\s\S]*>/i.test(text)) return text.trim() ? `<p>${esc(text.trim()).replace(/\n/g, '<br>')}</p>` : '';
+  const doc = new DOMParser().parseFromString(text, 'text/html'); // inert: nothing in it runs
+  const walk = (node) => [...node.childNodes].map((n) => {
+    if (n.nodeType === Node.TEXT_NODE) return esc(n.textContent);
+    if (n.nodeType !== Node.ELEMENT_NODE) return '';
+    if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'TEMPLATE'].includes(n.tagName)) return '';
+    const inner = walk(n);
+    if (!NOTE_TAGS.has(n.tagName)) return inner;
+    const tag = /^H[1-6]$/.test(n.tagName) ? 'h5' : n.tagName.toLowerCase();
+    return tag === 'br' ? '<br>' : `<${tag}>${inner}</${tag}>`;
+  }).join('');
+  return walk(doc.body);
+}
+
+let installing = false;
+function onUpdate(info) {
+  update = info;
+  // Downloaded: save the game, then the app closes, installs and starts the new version.
+  if (info.status === 'ready' && !installing) {
+    installing = true;
+    window.dispatchEvent(new Event('megacity:before-quit'));
+    setTimeout(() => desktop.updates.install(), 300);
+  }
+  renderUpdates();
+}
+
+// Only the Updates section, so progress ticks don't re-render buttons being clicked elsewhere.
+function renderUpdates() {
+  const el = root?.querySelector('.settings-updates');
+  if (el) el.innerHTML = updatesHtml();
+}
+
+async function updateAction(act) {
+  if (!desktop?.updates) return;
+  if (act === 'update-keep') { keptVersion = update.latest; renderUpdates(); return; }
+  if (act === 'update-check') { keptVersion = null; update = { ...update, status: 'checking' }; renderUpdates(); update = await desktop.updates.check(); }
+  if (act === 'update-now') { keptVersion = null; update = await desktop.updates.download(); }
+  renderUpdates();
 }
 
 // Sound changes are saved straight away, apart from the display settings' Apply.
@@ -296,6 +374,7 @@ async function onClick(e) {
     render();
     return;
   }
+  if (btn.dataset.act?.startsWith('update-')) { updateAction(btn.dataset.act); return; }
   switch (btn.dataset.act) {
     case 'close': closeSettings(); break;
     case 'defaults': draft = { ...DEFAULT_SETTINGS, windowMode: desktop ? DEFAULT_SETTINGS.windowMode : 'windowed' }; render(); break;

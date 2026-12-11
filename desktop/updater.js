@@ -1,0 +1,116 @@
+// "Check for updates" for the desktop app (Electron main process), using electron-updater against
+// the GitHub Releases of DanVibesTTV/Megacity-Tycoon---Standalone (see the publish block in
+// electron-builder.yml and .github/workflows/release.yml).
+//
+// Nothing happens on its own: no check at start, no download, no install on quit. The player
+// presses Check for updates in Settings, reads what's new, and picks Update now or Keep playing.
+//
+// Turned off (the button then says why) when:
+//   - the build says so: package.json "distribution" is not "github". `npm run dist:steam`
+//     builds with distribution "steam", because Steam updates the game itself;
+//   - running from source (npm run desktop): there's no installed copy to replace;
+//   - the copy wasn't made by the installer (no app-update.yml next to it, e.g. dist:dir).
+//
+// To try the check from source: MEGACITY_UPDATE_TEST=1 npm run desktop (reads dev-app-update.yml,
+// checks and downloads from the real releases; installing only works in the installed game).
+
+import { app } from 'electron';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// What the settings window shows. One object, sent whole on every change:
+//   { status, current, latest?, notes?, percent?, error?, reason? }
+// status: idle | checking | latest | available | downloading | ready | error | off
+let info = { status: 'idle', current: app.getVersion() };
+let send = () => {};
+let updater = null; // electron-updater's autoUpdater, loaded on first use
+const testing = !app.isPackaged && process.env.MEGACITY_UPDATE_TEST === '1';
+
+function set(patch) {
+  info = { ...info, ...patch };
+  send(info);
+  return info;
+}
+
+function distribution() {
+  try { return JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')).distribution ?? 'github'; } catch { return 'github'; }
+}
+
+// Why updates can't run in this copy, or null when they can.
+function offReason() {
+  const dist = distribution();
+  if (dist === 'steam') return 'steam';
+  if (dist !== 'github') return 'build';
+  if (!app.isPackaged && !testing) return 'source';
+  if (app.isPackaged && !existsSync(join(process.resourcesPath, 'app-update.yml'))) return 'portable';
+  return null;
+}
+
+async function load() {
+  if (updater) return updater;
+  const { default: pkg } = await import('electron-updater');
+  updater = pkg.autoUpdater;
+  updater.autoDownload = false;          // only after "Update now"
+  updater.autoInstallOnAppQuit = false;  // "Keep playing" really keeps this version
+  updater.allowPrerelease = false;
+  updater.fullChangelog = true;          // notes for every version since this one, not just the newest
+  updater.logger = null;
+  updater.forceDevUpdateConfig = testing;
+  updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.floor(p.percent ?? 0) }));
+  updater.on('update-downloaded', () => set({ status: 'ready', percent: 100 }));
+  return updater;
+}
+
+// electron-updater gives a string (newest version only) or [{ version, note }] (fullChangelog).
+function notesOf(result) {
+  const n = result?.updateInfo?.releaseNotes;
+  if (!n) return [];
+  if (typeof n === 'string') return [{ version: result.updateInfo.version, note: n }];
+  return n.map((r) => ({ version: r.version, note: r.note ?? '' }));
+}
+
+function errorInfo(err) {
+  const text = String(err?.code ?? '') + ' ' + String(err?.message ?? err ?? '');
+  return set({ status: 'error', error: text.trim().slice(0, 400) });
+}
+
+export function initUpdater(notify) {
+  send = notify;
+  const reason = offReason();
+  if (reason) info = { status: 'off', current: app.getVersion(), reason };
+}
+
+export const updateInfo = () => info;
+
+export async function checkForUpdates() {
+  if (info.status === 'off' || info.status === 'checking' || info.status === 'downloading' || info.status === 'ready') return info;
+  set({ status: 'checking', error: undefined, latest: undefined, notes: undefined, percent: undefined });
+  try {
+    const u = await load();
+    const result = await u.checkForUpdates();
+    const latest = result?.updateInfo?.version;
+    if (!result?.isUpdateAvailable || !latest) return set({ status: 'latest', latest: latest ?? info.current });
+    return set({ status: 'available', latest, notes: notesOf(result) });
+  } catch (err) {
+    return errorInfo(err);
+  }
+}
+
+export async function downloadUpdate() {
+  if (info.status !== 'available') return info;
+  set({ status: 'downloading', percent: 0 });
+  try {
+    await updater.downloadUpdate();
+    return set({ status: 'ready', percent: 100 });
+  } catch (err) {
+    return errorInfo(err);
+  }
+}
+
+// Closes the game, runs the new installer silently into the same folder, then starts the game
+// again. The page autosaves before it asks for this (megacity:before-quit).
+export function installUpdate() {
+  if (info.status !== 'ready') return info;
+  setImmediate(() => updater.quitAndInstall(true, true));
+  return info;
+}
