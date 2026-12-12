@@ -17,6 +17,7 @@ import { Sfx } from '../../renderer/audio.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
+import { history, openHistory } from './history-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 
@@ -60,6 +61,7 @@ function renderMenu() {
   menu.innerHTML = `
     <div class="menu-card">
       <button class="help" title="How to play (F1)" aria-label="How to play">?</button>
+      <button class="history-btn top" title="Charts and cash flow of your last games">Match history</button>
       <h1><span>Megacity</span> Tycoon</h1>
       <p class="tag">${esc('Buy the neon city: build towers in a district, or rule one trade across all of them.')}</p>
       ${list.length ? `<section class="continue"><h2>Continue</h2>${list.map((s) => `
@@ -112,6 +114,7 @@ function wireMenu() {
     if (t.classList.contains('help')) return openRules(rulesFor());
     if (t.dataset.slot) return continueGame(t.dataset.slot);
     if (t.classList.contains('settings')) return openSettings();
+    if (t.classList.contains('history-btn')) return openHistory({ onClose: renderMenu });
     if (t.classList.contains('feedback')) return openFeedback();
     if (t.classList.contains('quit')) return quitGame();
     if (t.dataset.mode) { setup.modeId = t.dataset.mode; saveSetup(); return renderMenu(); }
@@ -312,17 +315,24 @@ function finish(token) {
   renderPlayers();
   renderDecision(null);
   saves.remove('auto');
+  // Match history: keep this game (local only, last 10) unless recording is turned off.
+  let recorded = null;
+  try {
+    const entry = match.history?.finish();
+    if (entry && history.add(entry)) recorded = entry.id;
+  } catch (err) { console.warn('[history]', err); }
   const res = match.results();
   const w = $('#winner');
   w.innerHTML = `<div class="menu-card win">
     <h2>${esc(res[0].name)} wins!</h2>
     <ol>${res.map((r) => `<li><i style="--c:${esc(r.color)}"></i><b>${esc(r.name)}</b><span>${esc(r.line)}</span></li>`).join('')}</ol>
-    <div class="row-actions"><button class="again primary">Play again</button><button class="to-menu">Main menu</button></div>
+    <div class="row-actions">${recorded ? '<button class="history-btn" title="Cash flow, net worth and highlights of this game">Analyze this game</button>' : ''}<button class="again primary">Play again</button><button class="to-menu">Main menu</button></div>
   </div>`;
   w.hidden = false;
   sfx.play('win');
   $('.again', w).onclick = () => { w.hidden = true; play(Match.create({ players: match.players, modeId: match.modeId })); };
   $('.to-menu', w).onclick = () => toMenu();
+  if (recorded) $('.history-btn', w).onclick = () => openHistory({ id: recorded });
 }
 
 function quitView() {

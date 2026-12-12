@@ -84,3 +84,15 @@ rules or the plaza size, keep the lanes clear of the panel and mention it in the
   and `upstream-sync.json` moved to the newest upstream commit reviewed.
 - Nothing applies: no PR. `upstream-sync.json` is advanced only together with a real port,
   so skipped Twitch-only commits are simply re-checked and skipped again next time.
+
+## Match history is standalone
+
+`src/local/history.js` records each local game (per-round cash, net worth, holdings, cash flow by
+category, highlights) from the events `game.apply` returns. It reads the event shapes in
+`games/megacity/logic.js`: `pay` (with `why`: fee, supply, stake, levy, audit, council, bail, card,
+jackpot), `collect` (payday, card, jackpot), `buy`, `takeover`, `build`, `tier`, `permit`, `stake`,
+`sell`, `bankrupt`, `round`, `glitch`, `council`, `wheel`, `swap`, `coin`, `trade`, and the exports
+`CARDS`, `COUNCIL`, `DISTRICTS`, `TYPES`, `TYPE_NAMES`, `SQUARES`. Cash that no event explains still
+lands in "Trades, swaps & other", so totals stay right; but if upstream renames an event or a `why`,
+or adds a new way to pay, map it in `history.js` and mention it in the PR.
+`tests/history.test.mjs` fails if any cash change goes missing.

@@ -6,6 +6,11 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Match history:** your last 10 finished games are kept on your PC. Open **Match history** on the
+  main menu, or **Analyze this game** when a game ends, to see net worth and cash over the rounds,
+  each player's cash flow per round, where the money came from and where it went, how the city grew
+  and the big moments (takeovers, bankruptcies, Backer Wheel and more). Turn recording off or delete
+  games on the same screen.
 - **Long choice lists scroll:** when you have a lot to sell (or any long list of choices), the list
   scrolls inside the side panel instead of running off the screen.
 - **How to play:** click the **?** at the top right of the main menu (or in the game panel, or press F1)
