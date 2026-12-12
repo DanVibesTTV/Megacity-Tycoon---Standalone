@@ -232,7 +232,7 @@ function render() {
           <select data-set="fpsCap">${FPS_CAPS.map((v) => `<option value="${v}" ${draft.fpsCap === v ? 'selected' : ''}>${v ? `${v} FPS` : 'Unlimited'}</option>`).join('')}</select>
         </label>
         <label class="settings-row settings-check"><span>Board animations</span>
-          <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Light up the board at each turn</span>
+          <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Turn lights and traffic on the property networks</span>
         </label>
       </section>
       <section>

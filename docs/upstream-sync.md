@@ -67,6 +67,17 @@ from `games/megacity/board.js` (`octagon`, `R_BOARD`, `squarePolygon`, `squareFr
 renderer's outer rail sits at `R_BOARD - 0.06` and the board top at `0.402`. If upstream changes
 those, keep board-fx lined up with them and mention it in the PR.
 
+## Property networks are standalone
+
+`src/local/board-networks.js` draws type networks as infrastructure on the plaza's inner ring
+(monorail, highway, conduit, fiber, with vehicles in the owners' colours). It replaces the
+renderer's coloured arcs through one local hook in `games/megacity/renderer.js`: the
+`networks` option of `createRenderer` (`networks: false` makes `buildNetwork` draw nothing).
+Keep that option when porting renderer changes. The module reads `R_IN` and `TYPE_COLORS` from
+`board.js`, `TYPES`/`TYPE_SQUARES` and `game.tier()` from `logic.js`, and assumes the centre panel
+stays inside z ≈ 5.3 and the board top at `0.402`. If upstream moves the panel, changes the tier
+rules or the plaza size, keep the lanes clear of the panel and mention it in the PR.
+
 ## Output
 
 - Something to port: one PR from a `sync/upstream-<short sha>` branch, with `npm test` passing,
