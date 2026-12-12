@@ -18,6 +18,7 @@ import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
 import { history, openHistory } from './history-view.js';
+import { simulateRest, hideSimulation } from './simulate-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 
@@ -216,7 +217,8 @@ async function play(match) {
   const view = createRenderer(st, { seats, networks: false });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
-  current = { match, view, fx, nets: null, turnSeat: null };
+  // watch: the player chose to watch the bots play the rest out instead of simulating it.
+  current = { match, view, fx, nets: null, turnSeat: null, watch: false };
   logLines = [];
   renderLog();
   renderPlayers();
@@ -234,12 +236,20 @@ async function play(match) {
 }
 
 async function loop(token) {
-  const { match, view } = current;
+  const { view } = current;
+  let { match } = current;
   for (;;) {
     await whenRulesClosed(); // the game waits while the rules are open
     if (token !== runToken) return;
     const d = match.decision();
     if (!d) return finish(token);
+    // Only bots left: simulate the rest instead of playing it out (unless the player watches).
+    if (!current.watch && match.onlyBotsLeft()) {
+      await runSimulation(token);
+      if (token !== runToken) return;
+      ({ match } = current); // Watch instead rewinds to a copy of the match
+      continue;
+    }
     turnStartFx();
     view.showDecision(d, match.game);
     renderPlayers();
@@ -283,6 +293,41 @@ async function loop(token) {
     current.nets.sync(match.game);
     if (result.events.some((e) => e.type === 'round')) saves.put('auto', match.save());
   }
+}
+
+// Simulates the rest of the match under a progress card, then brings the board up to date (the
+// simulated moves weren't animated). Every move still goes through Match.choose(), so match
+// history records each round and its cash flow as in a played game.
+async function runSimulation(token) {
+  let { match } = current;
+  const { view } = current;
+  const from = match.state.round;
+  const before = match.save(); // "Watch instead" goes back to here
+  closePopup();
+  current.fx.cancel();
+  view.clearDecision?.();
+  view.showDecision(null, match.game);
+  renderDecision(null);
+  const humansPlayed = match.players.some((p) => !p.bot);
+  const how = await simulateRest(match, { cancelled: () => token !== runToken, humansPlayed, onSlice: renderPlayers });
+  if (token !== runToken || how === 'cancelled') return;
+  if (how === 'watch') {
+    // Watch from where only bots were left: the same game (same dice), played out on the board.
+    current.watch = true;
+    current.match = match = Match.resume(before);
+  }
+  const rounds = match.state.round - from;
+  addLog(how === 'watch'
+    ? 'Only bots are left: watching them play it out.'
+    : `Only bots were left: the rest was simulated (${rounds} round${rounds === 1 ? '' : 's'}).`, 'city');
+  current.turnSeat = null;
+  presenting = true;
+  try { await view.present([], match.game); } catch (err) { console.error('[present]', err); } // sync only
+  presenting = false;
+  if (token !== runToken) return;
+  current.nets.sync(match.game);
+  renderPlayers();
+  if (match.decision()) saves.put('auto', match.save());
 }
 
 // A new turn (the current player changed, or the game just started or resumed): the rail light
@@ -337,6 +382,7 @@ function finish(token) {
 
 function quitView() {
   closePopup();
+  hideSimulation();
   if (picker) picker = null;
   try { current?.fx.dispose(); } catch (err) { console.warn(err); }
   try { current?.nets?.dispose(); } catch (err) { console.warn(err); }
@@ -398,6 +444,7 @@ function renderDecision(d, { busy = false } = {}) {
     if (d.kind === 'tradeAnswer') hint = `${p?.name ?? 'Player'}, take the mouse: accept or decline the offer.`;
   } else if (who === 'bot') hint = `${p?.name ?? 'A bot'} is thinking…`;
   else if (who === 'city') hint = 'The city decides…';
+  const skip = current.watch && match.onlyBotsLeft() ? '<button class="skip-sim" title="Simulate the rest of the match and show the results">Skip to the results</button>' : '';
   box.style.setProperty('--c', p?.color ?? '#e879f9');
   // Re-drawing the same decision (e.g. busy while it plays out) keeps the list where it was scrolled.
   const prev = box.querySelector('.opts');
@@ -406,7 +453,7 @@ function renderDecision(d, { busy = false } = {}) {
   box.innerHTML = `
     <div class="who">${p ? `<i></i>${esc(p.name)}${who === 'bot' ? ' <em>bot</em>' : ''}` : '<i></i>The city'}</div>
     <div class="prompt">${esc(match.text(d.prompt))}</div>
-    ${hint ? `<div class="hint">${esc(hint)}</div>` : ''}
+    ${hint ? `<div class="hint">${esc(hint)}</div>` : ''}${skip}
     <div class="opts ${d.layout === 'list' || d.options.length > 3 ? 'list' : ''}">${buttons}</div>`;
   const opts = box.querySelector('.opts');
   opts.scrollTop = keep;
@@ -430,6 +477,7 @@ function wirePanel() {
   // The room it gets changes with the window, the interface size and the players list.
   new ResizeObserver(() => markScroll($('#decision .opts'))).observe($('#decision'));
   $('#decision').addEventListener('click', (e) => {
+    if (e.target.closest('button.skip-sim') && current) { current.watch = false; e.target.closest('button').disabled = true; return; }
     const b = e.target.closest('button.opt');
     if (b && !b.disabled) pick(Number(b.dataset.i));
   });

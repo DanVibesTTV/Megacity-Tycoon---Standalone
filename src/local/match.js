@@ -163,6 +163,41 @@ export class Match {
     return this.choose(this.autoChoice(d));
   }
 
+  // Every player still in the game is a bot: all humans went bankrupt, or nobody human played.
+  // From here on nothing needs a person, so the game can be simulated to the end (simulate()).
+  onlyBotsLeft() {
+    if (!this.decision()) return false;
+    return this.players.every((p, g) => p.bot || this.state.players[g].out);
+  }
+
+  // Plays moves as the bots (and the city) would, without presenting them, until the game ends,
+  // `budgetMs` has passed, `maxMoves` were played, or a human has a decision. Every move goes
+  // through choose(), so listeners (match history, events) see each one as in a played game.
+  // Returns { moves, over }.
+  simulate({ budgetMs = Infinity, maxMoves = Infinity, now = () => Date.now() } = {}) {
+    const start = now();
+    let moves = 0;
+    while (moves < maxMoves) {
+      const d = this.decision();
+      if (!d || this.controllerOf(d) === 'human') break;
+      this.step();
+      moves++;
+      if ((moves & 15) === 0 && now() - start >= budgetMs) break;
+    }
+    return { moves, over: !this.decision() };
+  }
+
+  // How far the game is, for a progress bar: { round, maxRounds, left, share }. share is 0–1 in
+  // games with a round limit, and null in Classic (last player standing: no fixed end).
+  progress() {
+    const s = this.state;
+    const maxRounds = this.rules.maxRounds || 0;
+    const left = s.players.filter((p) => !p.out).length;
+    const round = maxRounds ? Math.min(s.round, maxRounds) : s.round;
+    const share = !this.decision() ? 1 : maxRounds ? Math.min(1, Math.max(0, (s.round - 1) / maxRounds)) : null;
+    return { round, maxRounds, left, share };
+  }
+
   // Players, winner first: [{ g, name, color, bot, line }].
   results() {
     return this.game.ranking().map((g) => ({ g, ...this.players[g], line: this.game.resultLine?.(g) ?? '' }));

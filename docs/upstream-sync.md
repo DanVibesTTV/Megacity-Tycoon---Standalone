@@ -96,3 +96,11 @@ jackpot), `collect` (payday, card, jackpot), `buy`, `takeover`, `build`, `tier`,
 lands in "Trades, swaps & other", so totals stay right; but if upstream renames an event or a `why`,
 or adds a new way to pay, map it in `history.js` and mention it in the PR.
 `tests/history.test.mjs` fails if any cash change goes missing.
+
+## Simulating the rest is standalone
+
+When only bots are left, `src/local/app.js` hands the match to `src/local/simulate-view.js`, which
+plays it out with `Match.simulate()` (`src/local/match.js`) and no animations. Both are the
+standalone's own. It relies on `game.botChoice()` (and `timeoutChoice()`) answering every decision
+a bot or the city can face, and on `seatStatus`/`out` marking bankrupt seats. If upstream adds a
+decision kind, make sure bots can answer it (`tests/simulate-rest.test.mjs` plays whole games).
