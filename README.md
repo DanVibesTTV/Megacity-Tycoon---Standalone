@@ -30,6 +30,12 @@ dot to change colour) and press **Start game**. Players take turns at the same s
   `Enter` rolls the dice.
 - **Saving:** the game autosaves every round. **Save** keeps a separate copy; **Menu** returns to
   the main menu and keeps the game, and **Continue** on the main menu picks either one up again.
+- **Match history:** the last 10 finished games are kept on this PC. **Match history** on the main
+  menu (or **Analyze this game** on the winner screen) shows net worth and cash over the rounds,
+  cash flow per round for each player (money in, money out, net), where the money came from and went
+  (fees, Payday, purchases, takeovers, apartments, tier upgrades, levy and taxes…), city growth and
+  the game's highlights. Untick **Record games** there to stop recording; **Delete** removes one
+  game, **Delete all** removes them all.
 - **Bots:** the top-right button switches bots between slow (easy to follow) and fast.
 - **Rules:** the **?** at the top right of the main menu, the **?** in the game panel, or **F1**
   opens the illustrated rules: a clickable board with every rule chapter, square details, cards
@@ -138,6 +144,8 @@ The paths match the original repository, so changes there are easy to compare an
 | `vendor/three/` | Three.js r170 (MIT), bundled for offline play |
 | `src/local/match.js` | local game loop: turns, bots, saves (no DOM, tested in Node) |
 | `src/local/saves.js` | autosave and manual save slots (localStorage) |
+| `src/local/history.js` | match history: per-round record of a game, last 10 games (localStorage; no DOM, tested in Node) |
+| `src/local/history-view.js`, `history.css` | Match history screen and its SVG charts (no chart library) |
 | `src/local/app.js`, `app.css`, `index.html` | setup screen, side panel and mouse controls |
 | `tests/` | Megacity rules tests and the local loop's tests |
 | `tools/sim-megacity.mjs` | bot balance simulator |

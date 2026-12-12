@@ -9,6 +9,7 @@
 
 import { createGame } from '../../games/megacity/logic.js';
 import { createRng } from '../../core/rng.js';
+import { MatchRecorder } from './history.js';
 import manifest from '../../games/megacity/manifest.json' with { type: 'json' };
 
 export { manifest };
@@ -37,7 +38,9 @@ export class Match {
     const rules = { ...(manifest.defaultRules ?? {}), ...(mode.rules ?? {}), ...extra };
     const rng = createRng(seed);
     const game = createGame({ seats: list.map((p) => p.seat), rng, rules });
-    return new Match({ players: list, modeId: mode.id, rules, rng, game });
+    const match = new Match({ players: list, modeId: mode.id, rules, rng, game });
+    match.history = new MatchRecorder(match);
+    return match;
   }
 
   // Continues a game from save(). Bots and humans keep their places.
@@ -46,7 +49,9 @@ export class Match {
     const rng = createRng(save.rngSeed);
     rng.setState(save.rngState);
     const game = createGame({ seats: save.players.map((p) => p.seat), rng, rules: save.rules, saved: save.game });
-    return new Match({ players: save.players.map((p) => ({ ...p })), modeId: save.modeId, rules: save.rules, rng, game });
+    const match = new Match({ players: save.players.map((p) => ({ ...p })), modeId: save.modeId, rules: save.rules, rng, game });
+    match.history = new MatchRecorder(match, save.history); // older saves: the record starts here
+    return match;
   }
 
   constructor({ players, modeId, rules, rng, game }) {
@@ -193,6 +198,7 @@ export class Match {
       rngSeed: this.rng.seed,
       rngState: this.rng.getState(),
       game: JSON.parse(JSON.stringify(this.game.save())),
+      history: this.history?.toJSON() ?? null, // match history so far (src/local/history.js)
     };
   }
 }
