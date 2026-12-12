@@ -13,7 +13,7 @@ test('sanitizeSettings falls back to defaults for missing or bad values', () => 
   const s = sanitizeSettings({ windowMode: 'exclusive', resolution: { width: 10, height: 10 }, uiScale: 7, fpsCap: 59, sfxVolume: 'loud', muted: 'yes' });
   assert.deepEqual(s, { ...DEFAULT_SETTINGS });
   const ok = sanitizeSettings({ windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144 });
-  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144, sfxVolume: 0.8, muted: false, boardFx: true });
+  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144, sfxVolume: 0.8, muted: false, boardFx: true, trafficSpeed: 1 });
 });
 
 test('sanitizeSettings keeps the volume between 0 and 1 and the mute flag', () => {
@@ -64,4 +64,12 @@ test('sanitizeSettings keeps the board animations switch, on by default', () => 
   assert.equal(DEFAULT_SETTINGS.boardFx, true);
   assert.equal(sanitizeSettings({ boardFx: false }).boardFx, false);
   assert.equal(sanitizeSettings({ boardFx: 'no' }).boardFx, true);
+});
+
+test('traffic speed: default 1, snapped to quarter steps and clamped', () => {
+  assert.equal(DEFAULT_SETTINGS.trafficSpeed, 1);
+  assert.equal(sanitizeSettings({ trafficSpeed: 2.3 }).trafficSpeed, 2.25);
+  assert.equal(sanitizeSettings({ trafficSpeed: 9 }).trafficSpeed, 4);
+  assert.equal(sanitizeSettings({ trafficSpeed: 0 }).trafficSpeed, 0.25);
+  assert.equal(sanitizeSettings({ trafficSpeed: 'fast' }).trafficSpeed, 1);
 });
