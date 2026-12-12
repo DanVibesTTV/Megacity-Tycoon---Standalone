@@ -1,18 +1,19 @@
 // Turn-start board effects (standalone only): when a player's turn begins, a light in their colour
 // runs once around the board's outer neon rail, starting next to their pawn and going the way the
-// pawns move, then the rail goes back to normal; every property they own blinks once.
+// pawns move, and the rail then stays in their colour until the next turn starts (fx.cancel() puts
+// the normal rail back); every property they own blinks once.
 //
 // Kept out of games/megacity/renderer.js on purpose: that file is ported from the stream version
 // by the daily rule sync (docs/upstream-sync.md). This module only reads the board geometry from
 // board.js and draws its own meshes on top, so upstream renderer changes don't touch it.
 //
 // Runs on the shared Stage's animation loop, so it obeys the frame rate limit, and the stage goes
-// back to drawing nothing once it ends. Nothing here waits for the effect: the game carries on
+// back to drawing nothing once the sweep ends: the held rail colour is a still image. Nothing here waits for the effect: the game carries on
 // (a bot thinking, the human clicking Roll) while it plays.
 //
 //   const fx = createBoardFx(stage);
 //   fx.turnStart({ seat, color, owned: [squares], pos, fast })   // play it (replaces one running)
-//   fx.cancel()                                                   // hide it now (rules opened, menu)
+//   fx.cancel()                                                   // hide it all now (game over, effects off)
 //   fx.dispose()
 
 import * as THREE from 'three';
@@ -38,11 +39,13 @@ const RAIL_VERT = /* glsl */`
 
 // The rail first dims (uDim), so the light shows even in a colour close to the rail's own cyan.
 // uHead: how far the light has run from uStart, in laps (0 → 1, then on to 1 + uTrail as the
-// tail leaves). Behind the head the rail stays lit in the player's colour (uWake); at the end
-// uDim and uWake fade together and the normal rail shows again.
+// tail leaves). Behind the head the rail stays lit in the player's colour (uWake), and it stays so
+// for the rest of the turn. Once the sweep is done, beads of light fade in along it (uBeads): a
+// still marquee pattern, so the turn's rail is told apart from the normal one even for a player
+// whose colour is the rail's own cyan.
 const RAIL_FRAG = /* glsl */`
   uniform vec3 uColor;
-  uniform float uStart, uHead, uTrail, uWake, uDim;
+  uniform float uStart, uHead, uTrail, uWake, uDim, uBeads;
   varying float vU;
   void main() {
     const vec3 dark = vec3(0.05, 0.04, 0.09);
@@ -55,6 +58,12 @@ const RAIL_FRAG = /* glsl */`
       tail *= tail;
       glow = max(tail, uWake * 0.7);
       hot = smoothstep(0.85, 1.0, tail);   // the head itself burns white-hot
+    }
+    if (uBeads > 0.0) {
+      float b = 0.5 + 0.5 * cos(fract(vU * 96.0) * 6.2831853);
+      b = b * b * b;
+      glow = max(glow, uWake * mix(0.7, 0.45 + 0.55 * b, uBeads));
+      hot = max(hot, uBeads * b * 0.4);
     }
     float a = max(uDim * 0.9, glow);
     if (a < 0.01) discard;
@@ -97,7 +106,7 @@ export function createBoardFx(stage) {
   const curve = new THREE.CatmullRomCurve3(octagon(RAIL_R).map(([x, z]) => new THREE.Vector3(x, RAIL_Y, z)), true, 'catmullrom', 0.02);
   const uniforms = {
     uColor: { value: new THREE.Color('#ffffff') },
-    uStart: { value: 0 }, uHead: { value: 0 }, uTrail: { value: 0.3 }, uWake: { value: 0 }, uDim: { value: 0 },
+    uStart: { value: 0 }, uHead: { value: 0 }, uTrail: { value: 0.3 }, uWake: { value: 0 }, uDim: { value: 0 }, uBeads: { value: 0 },
   };
   const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, 320, 0.09, 8, true), new THREE.ShaderMaterial({
     uniforms, vertexShader: RAIL_VERT, fragmentShader: RAIL_FRAG, transparent: true, depthWrite: false,
@@ -134,6 +143,19 @@ export function createBoardFx(stage) {
     stage.invalidate();
   }
 
+  // The sweep's end state: the rail held in the player's colour, nothing moving.
+  function settle() {
+    uniforms.uHead.value = 1 + uniforms.uTrail.value;
+    uniforms.uWake.value = 1;
+    uniforms.uDim.value = 1;
+    uniforms.uBeads.value = 1;
+    spark.material.opacity = 0;
+    light.intensity = 0;
+    blinkMat.opacity = 0;
+    clearBlinks();
+    stage.invalidate();
+  }
+
   const at = new THREE.Vector3();
   function headAt(u) { curve.getPointAt(((u % 1) + 1) % 1, at); return at; }
 
@@ -143,12 +165,12 @@ export function createBoardFx(stage) {
     turnStart({ color, owned = [], pos = 0, fast = false, isCancelled = () => false }) {
       const my = ++token;
       clearBlinks();
-      // False once a newer turn took over or the effect was cancelled (the rules opened): then
-      // it hides at once and the remaining frames of its animations do nothing.
+      // False once a newer turn took over, or the rules opened over the board: then the sweep
+      // stops (jumping straight to the held rail colour) and the rest of its frames do nothing.
       let dead = false;
       const live = () => {
         if (!dead && my === token && !isCancelled()) return true;
-        if (!dead && my === token) hide();
+        if (!dead && my === token) settle();
         dead = true;
         return false;
       };
@@ -158,6 +180,7 @@ export function createBoardFx(stage) {
       uniforms.uHead.value = 0;
       uniforms.uWake.value = 0;
       uniforms.uDim.value = 0;
+      uniforms.uBeads.value = 0;
       spark.material.color.copy(c);
       light.color.copy(c);
       blinkMat.color.copy(c);
@@ -183,10 +206,9 @@ export function createBoardFx(stage) {
         spark.material.opacity = on;
         light.position.set(p.x * 0.9, p.y + 1.1, p.z * 0.9);
         light.intensity = 26 * on;
-      }, (t) => t).then(() => live() && stage.animate(fast ? 200 : 320, (k) => {
+      }, (t) => t).then(() => live() && stage.animate(fast ? 200 : 360, (k) => {
         if (!live()) return;
-        uniforms.uWake.value = 1 - k;
-        uniforms.uDim.value = 1 - k;
+        uniforms.uBeads.value = k;
       }, (t) => t));
       // Owned properties blink once, a moment after the light sets off.
       const blink = owned.length ? stage.wait(fast ? 60 : 150).then(() => live() && stage.animate(fast ? 450 : 650, (k) => {
@@ -194,7 +216,8 @@ export function createBoardFx(stage) {
         blinkMat.opacity = Math.sin(k * Math.PI) * 0.6;
       }, (t) => t)) : Promise.resolve();
 
-      return Promise.all([run, blink]).then(() => { if (my === token) hide(); });
+      // Ends on the held rail: it stays until the next turnStart or cancel().
+      return Promise.all([run, blink]).then(() => { if (my === token) settle(); });
     },
 
     cancel() { token++; hide(); },

@@ -283,7 +283,8 @@ async function loop(token) {
 }
 
 // A new turn (the current player changed, or the game just started or resumed): the rail light
-// and property blink in that player's colour. Not awaited, so it never slows the game down.
+// sweeps once in that player's colour and the rail stays that colour until the next turn starts;
+// their properties blink once. Not awaited, so it never slows the game down.
 function turnStartFx() {
   const { match, fx } = current;
   const s = match.state;
@@ -306,6 +307,7 @@ function pick(index) {
 function finish(token) {
   if (token !== runToken) return;
   const { match, view } = current;
+  current.fx.cancel();
   view.showDecision(null, match.game);
   renderPlayers();
   renderDecision(null);
@@ -387,17 +389,36 @@ function renderDecision(d, { busy = false } = {}) {
   } else if (who === 'bot') hint = `${p?.name ?? 'A bot'} is thinking…`;
   else if (who === 'city') hint = 'The city decides…';
   box.style.setProperty('--c', p?.color ?? '#e879f9');
+  // Re-drawing the same decision (e.g. busy while it plays out) keeps the list where it was scrolled.
+  const prev = box.querySelector('.opts');
+  const keep = prev && box.dataset.prompt === d.prompt ? prev.scrollTop : 0;
+  box.dataset.prompt = d.prompt;
   box.innerHTML = `
     <div class="who">${p ? `<i></i>${esc(p.name)}${who === 'bot' ? ' <em>bot</em>' : ''}` : '<i></i>The city'}</div>
     <div class="prompt">${esc(match.text(d.prompt))}</div>
     ${hint ? `<div class="hint">${esc(hint)}</div>` : ''}
     <div class="opts ${d.layout === 'list' || d.options.length > 3 ? 'list' : ''}">${buttons}</div>`;
+  const opts = box.querySelector('.opts');
+  opts.scrollTop = keep;
+  markScroll(opts);
+}
+
+// A choice list taller than the panel scrolls: .scrolls fades its bottom edge as a cue that more
+// is below, until it is scrolled to the end (.at-end).
+function markScroll(opts) {
+  if (!opts?.isConnected) return;
+  const more = opts.scrollHeight - opts.clientHeight;
+  opts.classList.toggle('scrolls', more > 1);
+  opts.classList.toggle('at-end', opts.scrollTop >= more - 1);
 }
 
 // The rules of the game on screen (its mode), or of the mode picked in the menu.
 function rulesFor() { return current ? { modeId: current.match.modeId } : { modeId: setup.modeId, chapter: 'goal' }; }
 
 function wirePanel() {
+  $('#decision').addEventListener('scroll', (e) => markScroll(e.target.closest?.('.opts')), true);
+  // The room it gets changes with the window, the interface size and the players list.
+  new ResizeObserver(() => markScroll($('#decision .opts'))).observe($('#decision'));
   $('#decision').addEventListener('click', (e) => {
     const b = e.target.closest('button.opt');
     if (b && !b.disabled) pick(Number(b.dataset.i));
@@ -583,7 +604,10 @@ function applySound(s) {
   sfx.muted = s.muted;
 }
 onSettingsChange((st) => applySound(st.settings));
-onSettingsChange((st) => current?.nets?.setAnimated(st.settings.boardFx));
+onSettingsChange((st) => {
+  current?.nets?.setAnimated(st.settings.boardFx);
+  if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
+});
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
 
 await mountSettings({ button: false }); // loads and applies display settings; F10, Alt+Enter
