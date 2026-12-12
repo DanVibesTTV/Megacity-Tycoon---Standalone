@@ -9,6 +9,8 @@ gets the version's section from here.
 - **How to play:** click the **?** at the top right of the main menu (or in the game panel, or press F1)
   for the illustrated rules: click any square, district or chapter on the board, or **Step through**
   them page by page. The game waits while the rules are open.
+- **Livelier board:** when a turn starts, a light in that player's colour runs once around the
+  edge of the board and every property they own blinks. Turn it off in **Settings → Board animations**.
 
 ## [0.1.0] - 2026-12-11
 

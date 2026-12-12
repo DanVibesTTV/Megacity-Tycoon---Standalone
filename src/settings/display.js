@@ -33,6 +33,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // muting keeps the chosen volume.
   sfxVolume: 0.8,
   muted: false,
+  // Turn-start board effects (the light around the rail, owned properties blinking).
+  boardFx: true,
 });
 
 const isRes = (r) => r && Number.isFinite(r.width) && Number.isFinite(r.height)
@@ -48,6 +50,7 @@ export function sanitizeSettings(raw) {
   if (FPS_CAPS.includes(raw.fpsCap)) s.fpsCap = raw.fpsCap;
   if (Number.isFinite(raw.sfxVolume)) s.sfxVolume = Math.round(Math.min(1, Math.max(0, raw.sfxVolume)) * 100) / 100;
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
+  if (typeof raw.boardFx === 'boolean') s.boardFx = raw.boardFx;
   return s;
 }
 

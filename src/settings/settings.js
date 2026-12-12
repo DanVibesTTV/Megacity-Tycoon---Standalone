@@ -231,6 +231,9 @@ function render() {
         <label class="settings-row"><span>Frame rate limit</span>
           <select data-set="fpsCap">${FPS_CAPS.map((v) => `<option value="${v}" ${draft.fpsCap === v ? 'selected' : ''}>${v ? `${v} FPS` : 'Unlimited'}</option>`).join('')}</select>
         </label>
+        <label class="settings-row settings-check"><span>Board animations</span>
+          <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Light up the board at each turn</span>
+        </label>
       </section>
       <section>
         <h3>Sound</h3>
@@ -334,7 +337,7 @@ async function updateAction(act) {
   renderUpdates();
 }
 
-// Sound changes are saved straight away, apart from the display settings' Apply.
+// Sound changes (and the board animations switch) are saved straight away, apart from the display settings' Apply.
 function audioValue(el) {
   return el.dataset.audio === 'muted' ? el.checked : Number(el.value) / 100;
 }
@@ -357,8 +360,16 @@ async function commitAudio(key, v) {
   render();
 }
 
+// On/off switches that take effect at once, like the sound (no Apply needed).
+async function commitInstant(key, v) {
+  draft[key] = v;
+  await commit({ ...state.settings, [key]: v });
+  render();
+}
+
 function onChange(e) {
   if (e.target.dataset.audio) return void commitAudio(e.target.dataset.audio, audioValue(e.target));
+  if (e.target.dataset.instant) return void commitInstant(e.target.dataset.instant, e.target.checked);
   const key = e.target.dataset.set;
   if (!key) return;
   const v = e.target.value;
@@ -429,7 +440,7 @@ function startRevert(previous) {
 }
 
 // Going back to the previous display settings leaves the sound as it is now.
-const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, muted: state.settings.muted });
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, muted: state.settings.muted, boardFx: state.settings.boardFx });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);

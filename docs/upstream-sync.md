@@ -59,6 +59,14 @@ renderer changes around it. If upstream changes something the pawn relies on (th
 `body`, `shadow`, `halo`, `main`, `rim`, `accent`, the jail ring, the tags above pawns, hop or
 bankrupt animations), keep the standalone pawn working and list it under "Needs a decision".
 
+## Turn-start board effects are standalone
+
+`src/local/board-fx.js` (the light around the rail and the owned-property blink at each turn start)
+is the standalone's own and lives outside the synced files on purpose. It reads the board geometry
+from `games/megacity/board.js` (`octagon`, `R_BOARD`, `squarePolygon`, `squareFrame`) and assumes the
+renderer's outer rail sits at `R_BOARD - 0.06` and the board top at `0.402`. If upstream changes
+those, keep board-fx lined up with them and mention it in the PR.
+
 ## Output
 
 - Something to port: one PR from a `sync/upstream-<short sha>` branch, with `npm test` passing,

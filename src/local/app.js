@@ -15,6 +15,7 @@ import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
 import { Sfx } from '../../renderer/audio.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
+import { createBoardFx } from './board-fx.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 
@@ -182,7 +183,7 @@ function continueGame(slot) {
 
 // ── The game screen ──
 
-let current = null; // { match, view, token }
+let current = null; // { match, view, fx, turnSeat }
 let stage = null;
 let runToken = 0;
 let picker = null;   // resolves the human's pick for the current decision
@@ -209,7 +210,9 @@ async function play(match) {
   st.resize();
   const seats = match.players.map((p) => ({ id: p.seat, name: p.name, color: p.color }));
   const view = createRenderer(st, { seats });
-  current = { match, view };
+  // Created before the intro so its light is part of the first shader compile (no stutter later).
+  const fx = createBoardFx(st);
+  current = { match, view, fx, turnSeat: null };
   logLines = [];
   renderLog();
   renderPlayers();
@@ -228,6 +231,7 @@ async function loop(token) {
     if (token !== runToken) return;
     const d = match.decision();
     if (!d) return finish(token);
+    turnStartFx();
     view.showDecision(d, match.game);
     renderPlayers();
     renderDecision(d);
@@ -271,6 +275,19 @@ async function loop(token) {
   }
 }
 
+// A new turn (the current player changed, or the game just started or resumed): the rail light
+// and property blink in that player's colour. Not awaited, so it never slows the game down.
+function turnStartFx() {
+  const { match, fx } = current;
+  const s = match.state;
+  const g = s.current;
+  if (g === current.turnSeat || g == null || s.players[g]?.out) return;
+  current.turnSeat = g;
+  if (!getSettings().boardFx) return;
+  const owned = s.owner.flatMap((o, i) => (o === g ? [i] : []));
+  fx.turnStart({ color: match.players[g].color, owned, pos: s.players[g].pos, fast: speed === 'fast', isCancelled: rulesOpen });
+}
+
 function pick(index) {
   if (!picker || presenting) return false;
   const d = picker.decision;
@@ -302,6 +319,7 @@ function finish(token) {
 function quitView() {
   closePopup();
   if (picker) picker = null;
+  try { current?.fx.dispose(); } catch (err) { console.warn(err); }
   try { current?.view.dispose(); } catch (err) { console.warn(err); }
   document.querySelectorAll('.mc-card').forEach((el) => el.remove());
   current = null;
