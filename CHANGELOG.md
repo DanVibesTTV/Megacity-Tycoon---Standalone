@@ -6,6 +6,10 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Only bots left? Skip to the results:** once every human player is bankrupt (or nobody human is
+  playing), the rest of the match is simulated in a moment and the results appear. Click **Watch
+  instead** to see the bots play it out on the board, and **Skip to the results** to stop watching.
+  Simulated games are kept in Match history with every round and its cash flow.
 - **Match history:** your last 10 finished games are kept on your PC. Open **Match history** on the
   main menu, or **Analyze this game** when a game ends, to see net worth and cash over the rounds,
   each player's cash flow per round, where the money came from and where it went, how the city grew

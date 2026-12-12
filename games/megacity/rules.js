@@ -94,6 +94,7 @@ export function rulebook(rules = {}) {
         'When squares on the board get a **numbered ring**, click one (or press its number) to choose it, for example the property you landed on to buy it. Hover any square to see its price and owner.',
         'In your **build phase**, click one of your squares for a small menu (build, sell …), or use the buttons in the panel. Click **End turn** when you are done.',
         'Keys: **Space** rolls, **1–9** press the numbered buttons. **Save** keeps the game for later, **⚙** (F10) opens the settings, **?** (F1) opens these rules.',
+        'Once **only bots are left** (every human is bankrupt), the rest of the game is simulated in a moment and the results appear. Click **Watch instead** to see the bots play it out; **Skip to the results** simulates again.',
       ],
       focus: { all: true },
     }] : []),
