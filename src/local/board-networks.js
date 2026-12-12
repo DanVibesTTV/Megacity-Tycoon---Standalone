@@ -299,7 +299,11 @@ export function createBoardNetworks(stage, { colors }) {
   let animated = true;
   let looping = false;
   let disposed = false;
-  const t0 = performance.now();
+  // Traffic clock: advances by real time × the speed setting, so changing the speed mid-game
+  // carries on from where every vehicle is instead of jumping.
+  let speedMul = 1;
+  let clock = 0;
+  let last = performance.now();
 
   function clear() {
     dyn.removeFromParent();
@@ -345,8 +349,8 @@ export function createBoardNetworks(stage, { colors }) {
       for (let n = 0; n < o.tier; n++) {
         const v = vehicle(o.type, mats);
         dyn.add(v);
-        // laps per second: about one board unit per second whatever the stretch length
-        const speed = 0.09 / Math.max(len * 44, 1.2);
+        // laps per second: about two board units per second at speed 1, whatever the stretch length
+        const speed = 0.18 / Math.max(len * 44, 1.2);
         movers.push({ v, type: o.type, from, len, phase: (n / o.tier) * 2 + lane * 0.37, speed });
       }
     }
@@ -355,7 +359,11 @@ export function createBoardNetworks(stage, { colors }) {
 
   // Vehicles shuttle back and forth along their stretch, easing at the ends; parked when still.
   function place() {
-    const t = animated ? (performance.now() - t0) / 1000 : 0;
+    const now = performance.now();
+    // Capped step: after a stall (hidden window, long frame) traffic resumes rather than leaps.
+    if (animated) clock += Math.min(now - last, 250) / 1000 * speedMul;
+    last = now;
+    const t = animated ? clock : 0;
     for (const m of movers) {
       const L = LANES[m.type];
       const x = (((t * m.speed * 2 + m.phase) % 2) + 2) % 2;
@@ -395,7 +403,12 @@ export function createBoardNetworks(stage, { colors }) {
       }
       loop();
     },
+    // Traffic speed multiplier from the settings (1 = default); applies at once, mid-game too.
+    setSpeed(mul) {
+      if (Number.isFinite(mul) && mul > 0) speedMul = mul;
+    },
     setAnimated(on) {
+      if (on && !animated) last = performance.now();
       animated = !!on;
       if (animated) loop();
       else { place(); stage.invalidate(); }

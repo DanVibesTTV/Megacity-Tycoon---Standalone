@@ -35,7 +35,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   muted: false,
   // Turn-start board effects (the light around the rail, owned properties blinking).
   boardFx: true,
+  // Speed of the vehicles on the property networks, as a multiplier (1 = normal).
+  trafficSpeed: 1,
 });
+
+export const TRAFFIC_SPEED = { min: 0.25, max: 4, step: 0.25 };
 
 const isRes = (r) => r && Number.isFinite(r.width) && Number.isFinite(r.height)
   && r.width >= MIN_RESOLUTION.width && r.height >= MIN_RESOLUTION.height && r.width <= 16384 && r.height <= 16384;
@@ -51,6 +55,10 @@ export function sanitizeSettings(raw) {
   if (Number.isFinite(raw.sfxVolume)) s.sfxVolume = Math.round(Math.min(1, Math.max(0, raw.sfxVolume)) * 100) / 100;
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
   if (typeof raw.boardFx === 'boolean') s.boardFx = raw.boardFx;
+  if (Number.isFinite(raw.trafficSpeed)) {
+    const v = Math.round(raw.trafficSpeed / TRAFFIC_SPEED.step) * TRAFFIC_SPEED.step;
+    s.trafficSpeed = Math.min(TRAFFIC_SPEED.max, Math.max(TRAFFIC_SPEED.min, v));
+  }
   return s;
 }
 

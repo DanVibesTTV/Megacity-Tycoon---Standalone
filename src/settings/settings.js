@@ -25,7 +25,7 @@
 // fires 'megacity:before-quit' (autosave) and restarts into the new version.
 
 import {
-  WINDOW_MODES, UI_SCALES, FPS_CAPS, DEFAULT_SETTINGS, sanitizeSettings,
+  WINDOW_MODES, UI_SCALES, FPS_CAPS, DEFAULT_SETTINGS, TRAFFIC_SPEED, sanitizeSettings,
   resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor,
 } from './display.js';
 import { describeUpdate } from './updates.js';
@@ -234,6 +234,12 @@ function render() {
         <label class="settings-row settings-check"><span>Board animations</span>
           <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Turn lights and traffic on the property networks</span>
         </label>
+        <label class="settings-row"><span>Traffic speed</span>
+          <span class="settings-volume">
+            <input type="range" min="${TRAFFIC_SPEED.min}" max="${TRAFFIC_SPEED.max}" step="${TRAFFIC_SPEED.step}" value="${draft.trafficSpeed}" data-traffic="trafficSpeed" aria-label="Traffic speed" ${draft.boardFx ? '' : 'disabled class="muted"'}>
+            <output class="settings-traffic-value">${speedLabel(draft.trafficSpeed)}</output>
+          </span>
+        </label>
       </section>
       <section>
         <h3>Sound</h3>
@@ -342,7 +348,18 @@ function audioValue(el) {
   return el.dataset.audio === 'muted' ? el.checked : Number(el.value) / 100;
 }
 
+const speedLabel = (v) => `${v}×`;
+
 function onInput(e) {
+  if (e.target.dataset.traffic) {
+    // Live while dragging (the vehicles speed up or slow down at once); saved on release.
+    const v = Number(e.target.value);
+    draft.trafficSpeed = v;
+    root.querySelector('.settings-traffic-value').textContent = speedLabel(v);
+    state = { ...state, settings: { ...state.settings, trafficSpeed: v } };
+    apply();
+    return;
+  }
   const key = e.target.dataset.audio;
   if (key !== 'sfxVolume') return;
   const v = audioValue(e.target);
@@ -370,6 +387,7 @@ async function commitInstant(key, v) {
 function onChange(e) {
   if (e.target.dataset.audio) return void commitAudio(e.target.dataset.audio, audioValue(e.target));
   if (e.target.dataset.instant) return void commitInstant(e.target.dataset.instant, e.target.checked);
+  if (e.target.dataset.traffic) return void commitInstant('trafficSpeed', Number(e.target.value));
   const key = e.target.dataset.set;
   if (!key) return;
   const v = e.target.value;
@@ -440,7 +458,7 @@ function startRevert(previous) {
 }
 
 // Going back to the previous display settings leaves the sound as it is now.
-const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, muted: state.settings.muted, boardFx: state.settings.boardFx });
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);

@@ -6,6 +6,9 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Faster network traffic, with a speed slider:** the trucks, monorail cars, drones and fiber
+  pulses on the property networks now move twice as fast. Change it any time, mid-game too, with
+  **Settings → Traffic speed** (from 0.25× to 4×); the vehicles speed up or slow down as you drag.
 - **Only bots left? Skip to the results:** once every human player is bankrupt (or nobody human is
   playing), the rest of the match is simulated in a moment and the results appear. Click **Watch
   instead** to see the bots play it out on the board, and **Skip to the results** to stop watching.

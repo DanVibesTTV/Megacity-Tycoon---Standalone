@@ -231,6 +231,7 @@ async function play(match) {
   // added once the board has risen into place.
   current.nets = createBoardNetworks(st, { colors: seats.map((p) => p.color) });
   current.nets.setAnimated(getSettings().boardFx);
+  current.nets.setSpeed(getSettings().trafficSpeed);
   current.nets.sync(match.game);
   loop(token);
 }
@@ -664,6 +665,7 @@ function applySound(s) {
 onSettingsChange((st) => applySound(st.settings));
 onSettingsChange((st) => {
   current?.nets?.setAnimated(st.settings.boardFx);
+  current?.nets?.setSpeed(st.settings.trafficSpeed);
   if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
 });
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
