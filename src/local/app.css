@@ -123,3 +123,22 @@ button.primary:hover { filter: brightness(1.12); }
 /* The showcase frame zooms itself with --ui-scale (src/local/rules.js passes it on). */
 #rules { position: fixed; inset: 0; z-index: 60; background: #0b0914; }
 #rules iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+/* Only bots left: the rest of the match is simulated (src/local/simulate-view.js) */
+#simulate { position: absolute; left: 0; top: 0; bottom: 0; right: var(--panel-w); display: grid; place-items: center; z-index: 15;
+  background: rgba(10, 8, 16, .45); backdrop-filter: blur(2px); }
+#simulate .sim-card { zoom: var(--ui-scale); width: min(440px, 90%); background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+  padding: 24px 28px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+#simulate h2 { margin: 0 0 6px; font-size: 22px; }
+#simulate .why { margin: 0 0 16px; color: var(--dim); }
+#simulate .where { margin: 10px 0 0; color: var(--dim); font-variant-numeric: tabular-nums; }
+#simulate .where b { color: var(--text); }
+#simulate .bar { position: relative; height: 10px; border-radius: 6px; background: #2a2238; overflow: hidden; }
+#simulate .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--neon-b), var(--neon-a)); transition: width .12s linear; }
+#simulate .bar.open-ended i { width: 35%; animation: sim-sweep 1.1s ease-in-out infinite; }
+@keyframes sim-sweep { from { left: -35%; } to { left: 100%; } }
+#simulate .row-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+#decision .skip-sim { display: block; width: 100%; margin: 4px 0 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--neon-a);
+  background: rgba(34, 211, 238, .12); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+#decision .skip-sim:hover { background: rgba(34, 211, 238, .22); }
+#decision .skip-sim:disabled { opacity: .5; cursor: default; }
