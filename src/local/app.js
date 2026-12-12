@@ -16,6 +16,7 @@ import { SaveSlots, ago } from './saves.js';
 import { Sfx } from '../../renderer/audio.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
+import { createBoardNetworks } from './board-networks.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 
@@ -209,10 +210,10 @@ async function play(match) {
   const st = getStage();
   st.resize();
   const seats = match.players.map((p) => ({ id: p.seat, name: p.name, color: p.color }));
-  const view = createRenderer(st, { seats });
+  const view = createRenderer(st, { seats, networks: false });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
-  current = { match, view, fx, turnSeat: null };
+  current = { match, view, fx, nets: null, turnSeat: null };
   logLines = [];
   renderLog();
   renderPlayers();
@@ -221,6 +222,11 @@ async function play(match) {
   await view.intro(match.game);
   presenting = false;
   if (token !== runToken) return;
+  // Property networks as roads, monorail, conduits and fiber (replaces the renderer's arcs),
+  // added once the board has risen into place.
+  current.nets = createBoardNetworks(st, { colors: seats.map((p) => p.color) });
+  current.nets.setAnimated(getSettings().boardFx);
+  current.nets.sync(match.game);
   loop(token);
 }
 
@@ -271,6 +277,7 @@ async function loop(token) {
     try { await view.present(result.events, match.game); } catch (err) { console.error('[present]', err); }
     presenting = false;
     if (token !== runToken) return;
+    current.nets.sync(match.game);
     if (result.events.some((e) => e.type === 'round')) saves.put('auto', match.save());
   }
 }
@@ -320,6 +327,7 @@ function quitView() {
   closePopup();
   if (picker) picker = null;
   try { current?.fx.dispose(); } catch (err) { console.warn(err); }
+  try { current?.nets?.dispose(); } catch (err) { console.warn(err); }
   try { current?.view.dispose(); } catch (err) { console.warn(err); }
   document.querySelectorAll('.mc-card').forEach((el) => el.remove());
   current = null;
@@ -575,6 +583,7 @@ function applySound(s) {
   sfx.muted = s.muted;
 }
 onSettingsChange((st) => applySound(st.settings));
+onSettingsChange((st) => current?.nets?.setAnimated(st.settings.boardFx));
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
 
 await mountSettings({ button: false }); // loads and applies display settings; F10, Alt+Enter

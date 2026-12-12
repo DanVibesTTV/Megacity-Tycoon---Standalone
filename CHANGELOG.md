@@ -11,6 +11,11 @@ gets the version's section from here.
   them page by page. The game waits while the rules are open.
 - **Livelier board:** when a turn starts, a light in that player's colour runs once around the
   edge of the board and every property they own blinks. Turn it off in **Settings → Board animations**.
+- **Property networks you can see:** once a player unlocks a tier, their Food & Supply properties
+  are linked by a highway with trucks, Transit by a monorail with trains, Cybernetics by a conduit
+  with service drones and Data by fiber with light pulses, all in their colour. Higher tiers get
+  bigger stations, more vehicles and lit strips along the network. The lanes run around the inside
+  of the board, so the centre display stays clear. With **Board animations** off, the vehicles park.
 
 ## [0.1.0] - 2026-12-11
 

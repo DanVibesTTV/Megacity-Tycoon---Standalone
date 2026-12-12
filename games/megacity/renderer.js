@@ -355,7 +355,7 @@ function drawPanel(cv, state, rules, active) {
   }
 }
 
-export function createRenderer(stage, { seats }) {
+export function createRenderer(stage, { seats, networks = true }) {
   const colors = seats.map((s) => s.color);
   const root = new THREE.Group();
   const drones = [];
@@ -450,6 +450,7 @@ export function createRenderer(stage, { seats }) {
     network.removeFromParent();
     network.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
     network = new THREE.Group();
+    if (!networks) return; // standalone: src/local/board-networks.js draws them instead
     state.players.forEach((p, g) => {
       if (p.out) return;
       for (const t of TYPES) {

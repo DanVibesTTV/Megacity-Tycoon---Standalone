@@ -1,0 +1,411 @@
+// Property networks as city infrastructure (standalone only).
+//
+// Four lanes ring the plaza, between the squares and the centre panel, one per business type.
+// From the squares inward:
+//   Transit      elevated monorail on pylons     · trains
+//   Food&Supply  two-lane highway                · trucks (keep right)
+//   Cybernetics  low conduit with chunky joints  · hovering service drones
+//   Data         fiber strand on the ground      · light pulses
+// The lanes are always there, dim and neutral. A player holding a tier in a type gets, in their
+// colour: a spur from each of their properties of that type to the lane, a station there (bigger
+// per tier), 1 / 2 / 3 vehicles shuttling between their stations, and from tier 2 a strip along
+// the stretch of lane they cover (tier 3: on both sides). Players sharing a lane each use their own
+// stretch, with their strips at different offsets. It replaces the renderer's coloured arcs
+// (createRenderer's `networks: false`).
+//
+// Kept out of games/megacity/renderer.js on purpose: that file is ported from the stream version
+// by the daily rule sync (docs/upstream-sync.md). This module only reads board geometry from
+// board.js and the rules' tier() from the game.
+//
+// Moving vehicles keep the stage drawing every frame (within the FPS limit). With board
+// animations off they park at their stations and nothing is drawn until something changes.
+//
+//   const nets = createBoardNetworks(stage, { colors });
+//   nets.sync(game)              // after the intro and after every present(): rebuilds on change
+//   nets.setAnimated(on)         // the Board animations setting
+//   nets.dispose()
+
+import * as THREE from 'three';
+import { R_IN, TYPE_COLORS } from '../../games/megacity/board.js';
+import { TYPES, TYPE_SQUARES } from '../../games/megacity/logic.js';
+
+const TOP = 0.402;                       // the board's top face (renderer: THICK + BEVEL + 0.002)
+const C8 = Math.cos(Math.PI / 8);
+const V0 = Math.PI / 2 - Math.PI / 8;    // angle of octagon vertex 0 (board.js vAngle(0))
+const CORNER_F = 0.15;                   // board.js: share of an edge taken by each corner square
+const AP_IN = R_IN * C8;                 // apothem of the squares' inner edge (≈ 6.54)
+
+// Lane centre lines (apothem) and heights. The centre panel reaches z ≈ 5.26 on the camera side,
+// so the innermost lane (data, ≈ 5.36) stays clear of it.
+export const LANES = {
+  transit: { ap: AP_IN - 0.32, y: 0.42 },
+  food: { ap: AP_IN - 0.70, y: 0.012, half: 0.22 },
+  cyber: { ap: AP_IN - 1.03, y: 0.1 },
+  data: { ap: AP_IN - 1.18, y: 0.014 },
+};
+const VEHICLE_SCALE = 2.4;
+const STATION_SIZE = [0, 0.3, 0.4, 0.52];
+
+const vAngle = (k) => V0 + (((k % 8) + 8) % 8) * Math.PI / 4;
+const wrap = (u) => ((u % 1) + 1) % 1;
+
+// Point at lap position u (0..1, the way the squares count up) on the octagon with apothem ap.
+function lanePt(ap, u, y = 0) {
+  const r = ap / C8;
+  const e = wrap(u) * 8;
+  const k = Math.floor(e), t = e - k;
+  const a = vAngle(k), b = vAngle(k + 1);
+  return new THREE.Vector3(r * (Math.cos(a) + (Math.cos(b) - Math.cos(a)) * t), TOP + y, r * (Math.sin(a) + (Math.sin(b) - Math.sin(a)) * t));
+}
+
+// Points along the lane from u0 for len laps, octagon corners included.
+function lanePath(ap, u0, len, y) {
+  const us = [u0];
+  for (let k = Math.floor(u0 * 8) + 1; k / 8 < u0 + len; k++) us.push(k / 8);
+  us.push(u0 + len);
+  return us.map((u) => lanePt(ap, u, y));
+}
+
+// Lap position of property square i (the middle of its edge slot).
+export function squareU(i) {
+  const k = Math.floor(i / 5), j = (i % 5) - 1;
+  const w = (1 - 2 * CORNER_F) / 4;
+  return (k + CORNER_F + (j + 0.5) * w) / 8;
+}
+
+// The stretch of lane a player's stations cover: from the station after the biggest gap, the
+// short way round, to the last one.
+export function stretch(us) {
+  const s = [...us].map(wrap).sort((a, b) => a - b);
+  let gapAt = s.length - 1, gap = s[0] + 1 - s[s.length - 1];
+  for (let n = 0; n + 1 < s.length; n++) if (s[n + 1] - s[n] > gap) { gap = s[n + 1] - s[n]; gapAt = n; }
+  return { from: s[(gapAt + 1) % s.length], len: s.length > 1 ? 1 - gap : 0 };
+}
+
+// Who holds which network: [{ seat, type, tier, squares }], from the game state.
+export function networkOwners(game) {
+  const s = game.state;
+  const out = [];
+  s.players.forEach((p, g) => {
+    if (p.out) return;
+    for (const t of TYPES) {
+      const tier = typeof game.tier === 'function' ? game.tier(g, t) : 0;
+      if (!tier) continue;
+      const squares = TYPE_SQUARES[t].filter((i) => s.owner[i] === g);
+      if (squares.length) out.push({ seat: g, type: t, tier, squares });
+    }
+  });
+  return out;
+}
+
+// ── geometry helpers ──
+
+// Several geometries (each placed by a matrix) as one, so a lane is a handful of draw calls.
+function merge(parts) {
+  let count = 0;
+  const flat = parts.map(([geo, m]) => {
+    const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    count += g.attributes.position.count;
+    return g;
+  });
+  const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3);
+  let o = 0;
+  for (const g of flat) {
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    o += g.attributes.position.count;
+    g.dispose();
+  }
+  for (const [geo] of parts) geo.dispose();
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return out;
+}
+
+// A box from a to b (w wide, h tall), as [geometry, matrix] for merge().
+function beamPart(a, b, w, h) {
+  const len = Math.max(1e-4, a.distanceTo(b));
+  const o = new THREE.Object3D();
+  o.position.copy(a).add(b).multiplyScalar(0.5);
+  o.lookAt(b);
+  o.updateMatrix();
+  return [new THREE.BoxGeometry(w, h, len), o.matrix.clone()];
+}
+function at(geo, pos, rotY = 0) {
+  const o = new THREE.Object3D();
+  o.position.copy(pos);
+  o.rotation.y = rotY;
+  o.updateMatrix();
+  return [geo, o.matrix.clone()];
+}
+
+// A flat strip along a polyline (points in world space), w wide.
+function ribbon(points, w) {
+  const pos = [];
+  for (let n = 0; n + 1 < points.length; n++) {
+    const a = points[n], b = points[n + 1];
+    const d = new THREE.Vector3().subVectors(b, a).setY(0).normalize();
+    const side = new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(w / 2);
+    const a1 = a.clone().add(side), a2 = a.clone().sub(side), b1 = b.clone().add(side), b2 = b.clone().sub(side);
+    pos.push(...a1.toArray(), ...b1.toArray(), ...a2.toArray(), ...a2.toArray(), ...b1.toArray(), ...b2.toArray());
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+  return g;
+}
+
+const lit = (color, intensity = 0, extra = {}) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: intensity, roughness: 0.5, metalness: 0.3, ...extra });
+const glow = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1, side: THREE.DoubleSide });
+
+// ── the always-on lanes ──
+
+function buildLanes() {
+  const group = new THREE.Group();
+  const add = (geo, material, renderOrder = 0) => { const m = new THREE.Mesh(geo, material); m.renderOrder = renderOrder; group.add(m); };
+
+  // transit: a beam on pylons, a faint green line on top
+  const T = LANES.transit;
+  const beams = [], pylons = [];
+  for (let k = 0; k < 8; k++) {
+    beams.push(beamPart(lanePt(T.ap, k / 8, T.y), lanePt(T.ap, (k + 1) / 8, T.y), 0.16, 0.08));
+    for (let n = 0; n < 4; n++) pylons.push(at(new THREE.CylinderGeometry(0.03, 0.045, T.y, 6), lanePt(T.ap, (k + n / 4 + 0.125) / 8, T.y / 2)));
+  }
+  add(merge([...beams, ...pylons]), lit('#2c2544'));
+  add(ribbon(lanePath(T.ap, 0, 1, T.y + 0.042), 0.05), glow(TYPE_COLORS.transit, 0.4));
+
+  // food: a dark road, white edge lines and a dashed centre line
+  const F = LANES.food;
+  add(ribbon(lanePath(F.ap, 0, 1, F.y), F.half * 2), lit('#1a1724'));
+  add(merge([F.half - 0.02, -(F.half - 0.02)].map((o) => [ribbon(lanePath(F.ap + o, 0, 1, F.y + 0.003), 0.014), new THREE.Matrix4()])), glow('#8c86a3', 0.7));
+  const dashes = [];
+  for (let n = 0; n < 200; n += 2) dashes.push([ribbon(lanePath(F.ap, n / 200, 0.9 / 200, F.y + 0.004), 0.02), new THREE.Matrix4()]);
+  add(merge(dashes), glow('#e8e4f4', 0.75));
+
+  // cyber: a low pipe with chunky joints in the type colour
+  const C = LANES.cyber;
+  const pipe = [];
+  for (let k = 0; k < 8; k++) pipe.push(beamPart(lanePt(C.ap, k / 8, C.y), lanePt(C.ap, (k + 1) / 8, C.y), 0.06, 0.06));
+  add(merge(pipe), lit('#2a2338'));
+  const joints = [];
+  for (let n = 0; n < 40; n++) joints.push(at(new THREE.CylinderGeometry(0.075, 0.075, 0.1, 6).rotateZ(Math.PI / 2), lanePt(C.ap, (n + 0.5) / 40, C.y), Math.PI / 2 - (vAngle(Math.floor(((n + 0.5) / 40) * 8)) + Math.PI / 8)));
+  add(merge(joints), lit(TYPE_COLORS.cyber, 0.35));
+
+  // data: a thin fiber strand on the ground
+  const D = LANES.data;
+  add(ribbon(lanePath(D.ap, 0, 1, D.y), 0.04), glow(TYPE_COLORS.data, 0.45));
+  return group;
+}
+
+// ── vehicles and stations ──
+
+function vehicle(type, mats) {
+  const v = new THREE.Group();
+  if (type === 'food') {               // truck: light trailer, cab in the player colour
+    const trailer = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.2), mats.trailer);
+    trailer.position.set(0, 0.055, -0.03);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.07), mats.body);
+    cab.position.set(0, 0.045, 0.11);
+    v.add(trailer, cab);
+  } else if (type === 'transit') {     // two-car train
+    for (let c = 0; c < 2; c++) {
+      const car = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.16, 4, 8), mats.body);
+      car.rotation.x = Math.PI / 2;
+      car.position.set(0, 0.06, c * 0.24 - 0.12);
+      v.add(car);
+    }
+  } else if (type === 'cyber') {       // service drone
+    const d = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), mats.body);
+    d.position.y = 0.12;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 4, 14), mats.glow);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.12;
+    v.add(d, ring);
+  } else {                             // data: a light pulse with a tail
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), mats.glow);
+    p.position.y = 0.02;
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.22), mats.tail);
+    tail.position.set(0, 0.02, -0.12);
+    v.add(p, tail);
+  }
+  v.scale.setScalar(VEHICLE_SCALE);
+  return v;
+}
+
+function station(type, u, tier, mats) {
+  const L = LANES[type];
+  const g = new THREE.Group();
+  const p = lanePt(L.ap, u, L.y);
+  const size = STATION_SIZE[tier];
+  // spur from the square's inner edge to the lane (on the ground, under the monorail)
+  if (type !== 'transit') {
+    const spur = new THREE.Mesh(ribbon([lanePt(AP_IN - 0.02, u, 0.02), lanePt(L.ap, u, 0.02)], 0.05 + tier * 0.02), mats.glow);
+    spur.renderOrder = 2;
+    g.add(spur);
+  }
+  if (type === 'transit') {            // platform on the beam, a lit roof, a thick support
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(size * 1.2, 0.035, size * 1.2), mats.dark);
+    plat.position.copy(p).setY(p.y - 0.01);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(size * 1.2, 0.025, size * 0.55), mats.body);
+    roof.position.copy(p).setY(p.y + 0.16 + tier * 0.04);
+    const sup = new THREE.Mesh(new THREE.CylinderGeometry(0.04 + tier * 0.015, 0.06 + tier * 0.015, L.y, 6), mats.body);
+    sup.position.copy(p).setY(TOP + L.y / 2);
+    g.add(plat, roof, sup);
+    for (const s of [-1, 1]) {        // roof posts
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16 + tier * 0.04, 0.02), mats.dark);
+      post.position.copy(lanePt(L.ap, u + s * size * 0.06 / (L.ap / C8), L.y + (0.08 + tier * 0.02)));
+      g.add(post);
+    }
+  } else if (type === 'food') {        // depot: a pad by the road, a warehouse growing per tier
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(size * 1.4, 0.014, size * 1.4), mats.dark);
+    pad.position.copy(lanePt(L.ap + L.half + size * 0.45, u, 0.007));
+    const ware = new THREE.Mesh(new THREE.BoxGeometry(size * 0.9, 0.07 * tier, size * 0.7), mats.body);
+    ware.position.copy(lanePt(L.ap + L.half + size * 0.45, u, 0.035 * tier + 0.01));
+    ware.lookAt(lanePt(0, u, 0.035 * tier + 0.01));
+    g.add(pad, ware);
+  } else if (type === 'cyber') {       // node: stacked joints, one per tier
+    for (let n = 0; n < tier; n++) {
+      const j = new THREE.Mesh(new THREE.BoxGeometry(0.17 - n * 0.025, 0.07, 0.17 - n * 0.025), mats.body);
+      j.position.copy(p).setY(p.y + 0.04 + n * 0.09);
+      j.rotation.y = n * 0.6;
+      g.add(j);
+    }
+  } else {                             // data: a junction box, one ring per tier
+    const box = new THREE.Mesh(new THREE.CylinderGeometry(0.07 + tier * 0.015, 0.08 + tier * 0.015, 0.05, 8), mats.body);
+    box.position.copy(p).setY(p.y + 0.025);
+    g.add(box);
+    for (let n = 0; n < tier; n++) {
+      const h = new THREE.Mesh(new THREE.RingGeometry(0.13 + n * 0.06, 0.15 + n * 0.06, 24), mats.glow);
+      h.rotation.x = -Math.PI / 2;
+      h.position.copy(p).setY(p.y + 0.006);
+      g.add(h);
+    }
+  }
+  return g;
+}
+
+// ── the module ──
+
+export function createBoardNetworks(stage, { colors }) {
+  const root = new THREE.Group();
+  root.add(buildLanes());
+  stage.scene.add(root);
+  let dyn = new THREE.Group();
+  root.add(dyn);
+  let movers = [];
+  let key = '';
+  let animated = true;
+  let looping = false;
+  let disposed = false;
+  const t0 = performance.now();
+
+  function clear() {
+    dyn.removeFromParent();
+    dyn.traverse((o) => { o.geometry?.dispose?.(); });
+    for (const m of dyn.userData.mats ?? []) m.dispose();
+    dyn = new THREE.Group();
+    root.add(dyn);
+    movers = [];
+  }
+
+  function build(owners) {
+    clear();
+    const allMats = [];
+    const matsFor = (color) => {
+      const m = { body: lit(color, 0.9), glow: glow(color), tail: glow(color, 0.5), dark: lit('#2c2544'), trailer: lit('#d8d4e4', 0.12) };
+      allMats.push(...Object.values(m));
+      return m;
+    };
+    dyn.userData.mats = allMats;
+    const perType = {};
+    for (const o of owners) {
+      const lane = (perType[o.type] = (perType[o.type] ?? 0) + 1) - 1; // slot among owners sharing the lane
+      const L = LANES[o.type];
+      const mats = matsFor(colors[o.seat]);
+      const us = o.squares.map(squareU);
+      for (const u of us) dyn.add(station(o.type, u, o.tier, mats));
+      const { from, len } = stretch(us);
+      if (o.tier >= 2 && len > 0) {
+        const base = o.type === 'food' ? L.half + 0.03 : o.type === 'transit' ? 0.11 : 0.1;
+        const off = base + lane * 0.055;
+        const y = o.type === 'transit' ? L.y + 0.045 : L.y + 0.008;
+        for (const side of o.tier === 3 ? [1, -1] : [1]) {
+          if (side < 0 && o.type === 'food') continue; // the road's own inner side stays clear; tier 3 doubles the outer strip
+          const strip = new THREE.Mesh(ribbon(lanePath(L.ap + side * off, from, len, y), 0.045), mats.glow);
+          strip.renderOrder = 2;
+          dyn.add(strip);
+          if (o.tier === 3 && o.type === 'food') {
+            const s2 = new THREE.Mesh(ribbon(lanePath(L.ap + off + 0.06, from, len, y), 0.03), mats.glow);
+            dyn.add(s2);
+          }
+        }
+      }
+      for (let n = 0; n < o.tier; n++) {
+        const v = vehicle(o.type, mats);
+        dyn.add(v);
+        // laps per second: about one board unit per second whatever the stretch length
+        const speed = 0.09 / Math.max(len * 44, 1.2);
+        movers.push({ v, type: o.type, from, len, phase: (n / o.tier) * 2 + lane * 0.37, speed });
+      }
+    }
+    place();
+  }
+
+  // Vehicles shuttle back and forth along their stretch, easing at the ends; parked when still.
+  function place() {
+    const t = animated ? (performance.now() - t0) / 1000 : 0;
+    for (const m of movers) {
+      const L = LANES[m.type];
+      const x = (((t * m.speed * 2 + m.phase) % 2) + 2) % 2;
+      const fwd = x < 1;
+      const q = fwd ? x : 2 - x;
+      const s = m.len ? q * q * (3 - 2 * q) : 0;
+      const u = m.from + m.len * s;
+      let ap = L.ap, y = L.y;
+      if (m.type === 'food') ap += fwd ? -0.1 : 0.1;
+      if (m.type === 'transit') y += 0.04;
+      if (m.type === 'cyber' && animated) y += Math.sin(t * 3 + m.phase * 9) * 0.02;
+      const dir = fwd ? 0.002 : -0.002;
+      m.v.position.copy(lanePt(ap, u, y));
+      m.v.lookAt(lanePt(ap, u + dir, y));
+    }
+  }
+
+  function loop() {
+    if (looping || disposed || !animated || !movers.length) return;
+    looping = true;
+    const run = () => {
+      if (disposed || !animated || !movers.length) { looping = false; place(); stage.invalidate(); return; }
+      stage.animate(1000, () => place(), (k) => k).then(run);
+    };
+    run();
+  }
+
+  return {
+    sync(game) {
+      if (disposed) return;
+      const owners = networkOwners(game);
+      const next = JSON.stringify(owners);
+      if (next !== key) {
+        key = next;
+        build(owners);
+        stage.invalidate();
+      }
+      loop();
+    },
+    setAnimated(on) {
+      animated = !!on;
+      if (animated) loop();
+      else { place(); stage.invalidate(); }
+    },
+    dispose() {
+      disposed = true;
+      clear();
+      root.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+      root.removeFromParent();
+      stage.invalidate();
+    },
+  };
+}
