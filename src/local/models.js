@@ -211,6 +211,7 @@ function createLibrary(gltf) {
     if (type === 'transit') {
       const { obj } = tinted(trainSrc, color, GLOW.train, { baseTint: 1 }); // silver body, the stripe along the top glows
       obj.position.set(0, 0, 0);
+      obj.rotation.y = Math.PI; // the model's nose points −Z (fan at +Z): turn it so the fan trails
       return wrap(obj);
     }
     if (type === 'cyber') {
