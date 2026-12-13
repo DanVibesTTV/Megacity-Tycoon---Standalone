@@ -32,6 +32,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Audio: linear 0..1 (a Godot port would convert with linear_to_db), and a separate mute so
   // muting keeps the chosen volume.
   sfxVolume: 0.8,
+  musicVolume: 0.5,
   muted: false,
   // Turn-start board effects (the light around the rail, owned properties blinking).
   boardFx: true,
@@ -53,6 +54,7 @@ export function sanitizeSettings(raw) {
   if (UI_SCALES.includes(raw.uiScale)) s.uiScale = raw.uiScale;
   if (FPS_CAPS.includes(raw.fpsCap)) s.fpsCap = raw.fpsCap;
   if (Number.isFinite(raw.sfxVolume)) s.sfxVolume = Math.round(Math.min(1, Math.max(0, raw.sfxVolume)) * 100) / 100;
+  if (Number.isFinite(raw.musicVolume)) s.musicVolume = Math.round(Math.min(1, Math.max(0, raw.musicVolume)) * 100) / 100;
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
   if (typeof raw.boardFx === 'boolean') s.boardFx = raw.boardFx;
   if (Number.isFinite(raw.trafficSpeed)) {

@@ -1,4 +1,4 @@
-// The Credits screen (main menu → Credits): who made the 3D models and the libraries the game
+// The Credits screen (main menu → Credits): who made the 3D models, the music, and the libraries the game
 // uses, with their licences. The CC BY 4.0 models must be credited with title, author, source,
 // licence and what was changed; keep this list in step with assets/models/CREDITS.md.
 
@@ -77,6 +77,18 @@ export const MODEL_CREDITS = [
   },
 ];
 
+// All music is Daniel's own (DanVibesTTV), per Daniel (2026-12-13). Loudness-normalized and
+// re-encoded as Opus by tools/music/build-music.mjs.
+export const MUSIC_CREDITS = [
+  { title: 'Megacity Theme', use: 'Main menu' },
+  { title: 'Bangers' },
+  { title: 'DiscoVibes' },
+  { title: 'New Project' },
+  { title: 'Party at home' },
+  { title: 'Cylon Party', feat: 'u2u' },
+  { title: 'Megacity Theme (fast edit)' },
+];
+
 const SOFTWARE = [
   { name: 'three.js', url: 'https://threejs.org/', license: 'MIT', by: 'three.js authors' },
   { name: 'Electron', url: 'https://www.electronjs.org/', license: 'MIT', by: 'OpenJS Foundation and Electron contributors' },
@@ -123,6 +135,9 @@ export function openCredits({ onClose: cb = null } = {}) {
             <p>“${link(c.source, c.title)}” by ${link(c.authorUrl, c.author)}, licensed under ${link(c.license.url, c.license.name)}.</p>
             <p class="cr-changes">Changes: ${esc(c.changes)}</p>
           </section>`).join('')}
+        <h2>Music</h2>
+        <p class="cr-lead">All music written and produced by DanVibes (DanVibesTTV). © DanVibesTTV, all rights reserved.</p>
+        ${MUSIC_CREDITS.map((m) => `<p>DanVibes${m.feat ? ` feat. ${esc(m.feat)}` : ''} · “${esc(m.title)}”${m.use ? ` <small>(${esc(m.use)})</small>` : ''}</p>`).join('')}
         <h2>Software</h2>
         ${SOFTWARE.map((s) => `<p>${link(s.url, s.name)} · ${esc(s.license)} licence · ${esc(s.by)}</p>`).join('')}
       </div>
