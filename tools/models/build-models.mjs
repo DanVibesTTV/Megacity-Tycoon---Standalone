@@ -352,7 +352,8 @@ async function buildAerotrain() {
   const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
   for (const a of doc.getRoot().listAnimations()) dropAnimation(a); // a 4 s wiper wave
   playerGlow(doc, ['material'], { strength: 1.2 }); // the red stripe
-  playerTint(doc, ['Defautl', 'Metal']); // the silver body (only the train copies are tinted; the track keeps its metal)
+  // The body metal is slightly pink in the source; make it plain silver so only the stripe has colour.
+  doc.getRoot().listMaterials().find((m) => m.getName() === 'Metal')?.setBaseColorFactor([0.93, 0.94, 0.96, 1]);
   const glowTrack = doc.getRoot().listMaterials().find((m) => m.getName() === 'lIGHT');
   glowTrack.setName('TRACK_LIGHT').setEmissiveFactor([1, 1, 1]).setExtras({ trackLight: true });
   // The skinned wiper arm is left out (static model).

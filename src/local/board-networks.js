@@ -26,7 +26,7 @@
 //   nets.dispose()
 
 import * as THREE from 'three';
-import { R_IN, TYPE_COLORS } from '../../games/megacity/board.js';
+import { R_IN, R_OUT, R_BOARD, TYPE_COLORS } from '../../games/megacity/board.js';
 import { TYPES, TYPE_SQUARES } from '../../games/megacity/logic.js';
 
 const TOP = 0.402;                       // the board's top face (renderer: THICK + BEVEL + 0.002)
@@ -43,6 +43,11 @@ export const LANES = {
   cyber: { ap: AP_IN - 1.03, y: 0.1 },
   data: { ap: AP_IN - 1.18, y: 0.014 },
 };
+// With the 3D models, the Aérotrain runs outside the board's edge instead, on a loop with rounded
+// corners (radius `round`) and stations reached across the rim.
+export const TRANSIT_OUTER = { ap: R_BOARD * C8 + 0.2, y: 0.42, round: 1.3, outer: true };
+const AP_OUT = R_OUT * C8;               // apothem of the squares' outer edge
+const laneOf = (type, models) => (models && type === 'transit' ? TRANSIT_OUTER : LANES[type]);
 const VEHICLE_SCALE = 2.4;
 const STATION_SIZE = [0, 0.3, 0.4, 0.52];
 
@@ -50,20 +55,49 @@ const vAngle = (k) => V0 + (((k % 8) + 8) % 8) * Math.PI / 4;
 const wrap = (u) => ((u % 1) + 1) % 1;
 
 // Point at lap position u (0..1, the way the squares count up) on the octagon with apothem ap.
-function lanePt(ap, u, y = 0) {
+// round > 0: the octagon's corners are arcs of that radius.
+function lanePt(ap, u, y = 0, round = 0) {
   const r = ap / C8;
   const e = wrap(u) * 8;
   const k = Math.floor(e), t = e - k;
+  if (round > 0) {
+    const E = 2 * ap * Math.tan(Math.PI / 8);      // edge length
+    const d = round * Math.tan(Math.PI / 8);       // where the arc meets the edge, from the corner
+    const a0 = t * E;
+    const vk = a0 < d ? k : E - a0 < d ? k + 1 : null;
+    if (vk != null) {
+      const va = vAngle(vk);
+      const phi = ((vk === k ? a0 : a0 - E) / d) * (Math.PI / 8);
+      const cr = (ap - round) / C8;                // distance of the arc's centre from the middle
+      return new THREE.Vector3(cr * Math.cos(va) + round * Math.cos(va + phi), TOP + y, cr * Math.sin(va) + round * Math.sin(va + phi));
+    }
+  }
   const a = vAngle(k), b = vAngle(k + 1);
   return new THREE.Vector3(r * (Math.cos(a) + (Math.cos(b) - Math.cos(a)) * t), TOP + y, r * (Math.sin(a) + (Math.sin(b) - Math.sin(a)) * t));
 }
 
-// Points along the lane from u0 for len laps, octagon corners included.
-function lanePath(ap, u0, len, y) {
+// Points along the lane from u0 for len laps, octagon corners included (finely, when rounded).
+function lanePath(ap, u0, len, y, round = 0) {
   const us = [u0];
-  for (let k = Math.floor(u0 * 8) + 1; k / 8 < u0 + len; k++) us.push(k / 8);
+  const per = round > 0 ? 96 : 8;
+  for (let k = Math.floor(u0 * per) + 1; k / per < u0 + len; k++) us.push(k / per);
   us.push(u0 + len);
-  return us.map((u) => lanePt(ap, u, y));
+  return us.map((u) => lanePt(ap, u, y, round));
+}
+// A parallel lane at apothem ap + off keeps the same corner centres: its radius grows by off.
+const roundAt = (L, off = 0) => (L.round ? L.round + off : 0);
+
+// The Aérotrain loop as straight runs and corner arcs, for models.track().
+function transitSegments(L) {
+  const segs = [];
+  const E = 2 * L.ap * Math.tan(Math.PI / 8), d = L.round * Math.tan(Math.PI / 8);
+  const cr = (L.ap - L.round) / C8;
+  for (let k = 0; k < 8; k++) {
+    const va = vAngle(k);
+    segs.push({ arc: { center: new THREE.Vector3(cr * Math.cos(va), 0, cr * Math.sin(va)), radius: L.round, from: va - Math.PI / 8, to: va + Math.PI / 8 } });
+    segs.push({ line: [lanePt(L.ap, (k + d / E) / 8), lanePt(L.ap, (k + 1 - d / E) / 8)] });
+  }
+  return segs;
 }
 
 // Lap position of property square i (the middle of its edge slot).
@@ -166,11 +200,13 @@ function buildLanes(models) {
   const group = new THREE.Group();
   const add = (geo, material, renderOrder = 0) => { const m = new THREE.Mesh(geo, material); m.renderOrder = renderOrder; group.add(m); };
 
-  const T = LANES.transit;
   if (models) {
-    // transit: the Aérotrain track, beam pieces on pillars all the way round, lit in the type colour
-    group.add(models.track(Array.from({ length: 8 }, (_, k) => lanePt(T.ap, k / 8, 0)), TOP + T.y, { lightColor: TYPE_COLORS.transit }));
+    // transit: the Aérotrain track round the outside of the board, curved at the corners, on
+    // pillars, lit in the type colour
+    const T = TRANSIT_OUTER;
+    group.add(models.track(transitSegments(T), TOP + T.y, { lightColor: TYPE_COLORS.transit }));
   } else {
+    const T = LANES.transit;
     // transit: a beam on pylons, a faint green line on top
     const beams = [], pylons = [];
     for (let k = 0; k < 8; k++) {
@@ -242,9 +278,14 @@ function vehicle(type, mats, models, color) {
 }
 
 function station(type, u, tier, mats, models) {
-  const L = LANES[type];
+  const L = laneOf(type, models);
   const g = new THREE.Group();
-  const p = lanePt(L.ap, u, L.y);
+  const p = lanePt(L.ap, u, L.y, roundAt(L));
+  if (L.outer) {                       // spur across the rim, from the square's outer edge
+    const spur = new THREE.Mesh(ribbon([lanePt(AP_OUT + 0.02, u, 0.02), lanePt(L.ap - 0.12, u, 0.02)], 0.035 + tier * 0.015), mats.glow);
+    spur.renderOrder = 2;
+    g.add(spur);
+  }
   const size = STATION_SIZE[tier];
   // spur from the square's inner edge to the lane (on the ground, under the monorail)
   if (type !== 'transit') {
@@ -257,12 +298,14 @@ function station(type, u, tier, mats, models) {
     plat.position.copy(p).setY(p.y - (models ? 0.075 : 0.01)); // with the Aérotrain: under its skirt
     const roof = new THREE.Mesh(new THREE.BoxGeometry(size * 1.2, 0.025, size * 0.55), mats.body);
     roof.position.copy(p).setY(p.y + 0.16 + tier * 0.04);
-    const sup = new THREE.Mesh(new THREE.CylinderGeometry(0.04 + tier * 0.015, 0.06 + tier * 0.015, L.y, 6), mats.body);
-    sup.position.copy(p).setY(TOP + L.y / 2);
+    // outside the board the support goes down to the floor (y = 0)
+    const supH = L.outer ? TOP + L.y : L.y;
+    const sup = new THREE.Mesh(new THREE.CylinderGeometry(0.04 + tier * 0.015, 0.06 + tier * 0.015, supH, 6), mats.body);
+    sup.position.copy(p).setY(TOP + L.y - supH / 2);
     g.add(plat, roof, sup);
     for (const s of [-1, 1]) {        // roof posts
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.16 + tier * 0.04, 0.02), mats.dark);
-      post.position.copy(lanePt(L.ap, u + s * size * 0.06 / (L.ap / C8), L.y + (0.08 + tier * 0.02)));
+      post.position.copy(lanePt(L.ap, u + s * size * 0.06 / (L.ap / C8), L.y + (0.08 + tier * 0.02), roundAt(L)));
       g.add(post);
     }
   } else if (type === 'food') {        // depot: a pad by the road, a warehouse growing per tier
@@ -335,7 +378,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
     const perType = {};
     for (const o of owners) {
       const lane = (perType[o.type] = (perType[o.type] ?? 0) + 1) - 1; // slot among owners sharing the lane
-      const L = LANES[o.type];
+      const L = laneOf(o.type, models);
       const mats = matsFor(colors[o.seat]);
       const us = o.squares.map(squareU);
       for (const u of us) dyn.add(station(o.type, u, o.tier, mats, models));
@@ -346,7 +389,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
         const y = o.type === 'transit' ? L.y + 0.045 : L.y + 0.008;
         for (const side of o.tier === 3 ? [1, -1] : [1]) {
           if (side < 0 && o.type === 'food') continue; // the road's own inner side stays clear; tier 3 doubles the outer strip
-          const strip = new THREE.Mesh(ribbon(lanePath(L.ap + side * off, from, len, y), 0.045), mats.glow);
+          const strip = new THREE.Mesh(ribbon(lanePath(L.ap + side * off, from, len, y, roundAt(L, side * off)), 0.045), mats.glow);
           strip.renderOrder = 2;
           dyn.add(strip);
           if (o.tier === 3 && o.type === 'food') {
@@ -375,7 +418,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
     last = now;
     const t = animated ? clock : 0;
     for (const m of movers) {
-      const L = LANES[m.type];
+      const L = laneOf(m.type, models);
       const x = (((t * m.speed * 2 + m.phase) % 2) + 2) % 2;
       const fwd = x < 1;
       const q = fwd ? x : 2 - x;
@@ -388,8 +431,8 @@ export function createBoardNetworks(stage, { colors, models = null }) {
       if (dt && m.v.userData.tick) m.v.userData.tick(dt);
       if (m.type === 'cyber' && animated) y += Math.sin(t * 3 + m.phase * 9) * 0.02;
       const dir = fwd ? 0.002 : -0.002;
-      m.v.position.copy(lanePt(ap, u, y));
-      m.v.lookAt(lanePt(ap, u + dir, y));
+      m.v.position.copy(lanePt(ap, u, y, roundAt(L, ap - L.ap)));
+      m.v.lookAt(lanePt(ap, u + dir, y, roundAt(L, ap - L.ap)));
     }
   }
 
