@@ -1,6 +1,6 @@
 // Display and audio settings on the game page: the settings window, and applying the settings
 // to the 3D stage (render resolution, FPS cap) and to the HTML interface (UI scale).
-// Sound volume and mute take effect at once (no Apply needed); the game listens with
+// Sound and music volume and mute take effect at once (no Apply needed); the game listens with
 // onSettingsChange, and gets a 'megacity:sound-preview' event when the slider is let go.
 //
 // In the desktop app (npm run desktop) settings live in settings.json in the user's app-data
@@ -246,7 +246,13 @@ function render() {
         <label class="settings-row"><span>Effects volume</span>
           <span class="settings-volume">
             <input type="range" min="0" max="100" step="1" value="${Math.round(draft.sfxVolume * 100)}" data-audio="sfxVolume" aria-label="Effects volume" ${draft.muted ? 'class="muted"' : ''}>
-            <output class="settings-volume-value">${Math.round(draft.sfxVolume * 100)}%</output>
+            <output class="settings-volume-value" data-for="sfxVolume">${Math.round(draft.sfxVolume * 100)}%</output>
+          </span>
+        </label>
+        <label class="settings-row"><span>Music volume</span>
+          <span class="settings-volume">
+            <input type="range" min="0" max="100" step="1" value="${Math.round(draft.musicVolume * 100)}" data-audio="musicVolume" aria-label="Music volume" ${draft.muted ? 'class="muted"' : ''}>
+            <output class="settings-volume-value" data-for="musicVolume">${Math.round(draft.musicVolume * 100)}%</output>
           </span>
         </label>
         <label class="settings-row settings-check"><span>Mute</span>
@@ -361,19 +367,20 @@ function onInput(e) {
     return;
   }
   const key = e.target.dataset.audio;
-  if (key !== 'sfxVolume') return;
+  if (key !== 'sfxVolume' && key !== 'musicVolume') return;
   const v = audioValue(e.target);
-  draft.sfxVolume = v;
-  root.querySelector('.settings-volume-value').textContent = `${Math.round(v * 100)}%`;
+  draft[key] = v;
+  root.querySelector(`.settings-volume-value[data-for="${key}"]`).textContent = `${Math.round(v * 100)}%`;
   // Live while dragging; saved on release (change event).
-  state = { ...state, settings: { ...state.settings, sfxVolume: v } };
+  state = { ...state, settings: { ...state.settings, [key]: v } };
   apply();
 }
 
 async function commitAudio(key, v) {
   draft[key] = v;
   await commit({ ...state.settings, [key]: v });
-  if (!state.settings.muted) window.dispatchEvent(new Event('megacity:sound-preview'));
+  // The effects slider plays a sample; the music slider is heard in the music itself.
+  if (!state.settings.muted && key !== 'musicVolume') window.dispatchEvent(new Event('megacity:sound-preview'));
   render();
 }
 
@@ -458,7 +465,7 @@ function startRevert(previous) {
 }
 
 // Going back to the previous display settings leaves the sound as it is now.
-const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed });
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);
