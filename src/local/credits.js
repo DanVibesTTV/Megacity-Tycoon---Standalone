@@ -76,12 +76,12 @@ export const MODEL_CREDITS = [
     changes: 'Scaled down, textures resized and compressed, mesh simplified, darkened for night, lit windows recoloured in the player colours.',
   },
   {
-    // No licence file in the download and the page could not be checked: author and licence to confirm.
+    // No licence file in the download; author and licence per Daniel (2026-12-13).
     use: 'Plaza arcology block',
     title: 'Futuristic Dystopian City (gameready)',
     source: 'https://sketchfab.com/3d-models/futuristic-dystopian-city-gameready-925230e8f5ef414d96e32e75078f9b58',
-    author: 'see source (to confirm)', authorUrl: 'https://sketchfab.com/3d-models/futuristic-dystopian-city-gameready-925230e8f5ef414d96e32e75078f9b58',
-    license: { ...CC_BY, name: 'CC BY 4.0, to confirm' },
+    author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
+    license: { name: 'Sketchfab Standard', url: 'https://sketchfab.com/licenses' },
     changes: 'Cut at street level, scaled down, textures resized and compressed, mesh simplified.',
   },
   {
