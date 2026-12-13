@@ -11,6 +11,8 @@ from `src/local/credits.js`; keep the two in step. The original licence files ar
 | Transit monorail and track (`aerotrain.glb`) | [Aérotrain Jean Bertin I80 250](https://sketchfab.com/3d-models/aerotrain-jean-bertin-i80-250-06925d234ed3412ab5b51daef9582650) | [Ralph's Workshop](https://sketchfab.com/RalphEdenbag) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Apartments (`apartments.glb`) | [Cyberpunk 2077 Inspired Building modular [PBR]](https://sketchfab.com/3d-models/cyberpunk-2077-inspired-building-modular-pbr-998a737aef0f417cb328df08ecc83bd1) | [abhayexe](https://sketchfab.com/abhayexe) | [Sketchfab Standard](https://sketchfab.com/licenses) |
 | Plaza skyline (`buildsnap.glb`) | [Buildsnap - Procedural Buildings](https://superhivemarket.com/products/buildsnap) | Buildsnap (Superhive) | Superhive Royalty Free License (bought; may be used in the game, but the kit itself may not be resold, redistributed or repackaged) |
+| Plaza city landmarks (`city.glb`) | [Futuristic City](https://sketchfab.com/3d-models/futuristic-city-688a186605d4456c998544b7fe536081) | [golukumar](https://sketchfab.com/mortalityrexotable) | [Sketchfab Standard](https://sketchfab.com/licenses) (per its licence file) |
+| Plaza megastructure (`city-mega.glb`) | Futuristic city megastructure (title and link to confirm; no licence file in the download) | [golukumar](https://sketchfab.com/mortalityrexotable) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 CC BY 4.0 asks for the title, author, source, licence and a note of changes. Changes made by
 `tools/models/build-models.mjs`: scaled to board units, textures resized and stored as WebP,
@@ -31,5 +33,7 @@ Godot can import the same files. Named parts: `Pawn` (clips `idle`, `walk`), `Tr
 (clip `hover`), `Train` / `TrackBeam` / `TrackPillar`, `AptBase` / `AptMid` / `AptTop`
 (`extras.stack` = height the next floor sits at), `Snap_*` BuildSnap pieces (`extras.role`:
 ground / wall / corner / roof / trim / top; one cell = `extras.cell` board units; the BuildSnap
-file is read from the pack folder's `BuildSnap.glb`). Materials named `PLAYER_GLOW` glow in the
+file is read from the pack folder's `BuildSnap.glb`), `CityTower` / `CitySlim` / `CityStation` /
+`CitySmall` / `CityBridge` / `CityMega` (`extras.size`; from the pack folders `futuristic_city/`
+and `futuristic-city-mega/`, the two Futuristic City downloads unzipped). Materials named `PLAYER_GLOW` glow in the
 player's colour; `extras.playerTint` marks parts tinted towards it.

@@ -2,14 +2,35 @@
 // have towers, whose they are and how many floors they have. No three.js here, so it is testable
 // under node and reusable by another engine.
 
-// [x, z, cells across, cells deep, most floors]: in the order they are built. The back of the
-// plaza takes the tall ones; the front ones stay low (the camera looks over them).
+// The plaza's lots, in the order they are built. kind 'snap': a BuildSnap tower of w × d cells
+// that grows up to `max` floors; any other kind is a Futuristic City landmark (models.landmark),
+// turned by `rot`. Streets (ROADS) run between them. The back of the plaza takes the tall ones;
+// the lots in front stay low (the camera looks over them). The megastructure comes last.
 export const PLOTS = [
-  [0.6, -3.1, 2, 2, 7], [-0.6, -2.4, 2, 2, 6], [1.8, -2.3, 2, 2, 6], [-1.8, -3.1, 2, 2, 6], [-2.9, -2.2, 2, 1, 4],
-  [2.9, -2.9, 2, 1, 4], [1.1, -1.45, 1, 1, 3], [-1.2, -1.35, 1, 1, 3], [3.9, -1.3, 1, 1, 3], [-3.9, -1.2, 1, 1, 3],
+  { x: 0, z: -1.75, kind: 'snap', w: 2, d: 2, max: 3 }, // low: the megastructure stands behind it
+  { x: -2.4, z: -1.8, kind: 'snap', w: 2, d: 2, max: 6 },
+  { x: 2.4, z: -1.8, kind: 'snap', w: 2, d: 1, max: 6 },
+  { x: -2.4, z: -3.1, kind: 'CityTower', rot: Math.PI / 2 },
+  { x: 2.4, z: -3.05, kind: 'CitySmall', rot: 0 },
+  { x: -4.15, z: -2.0, kind: 'CitySlim', rot: 0 },
+  { x: 4.15, z: -2.0, kind: 'snap', w: 1, d: 1, max: 5 },
+  { x: -3.0, z: 0.3, kind: 'snap', w: 2, d: 1, max: 3 },
+  { x: 3.0, z: 0.3, kind: 'CityStation', rot: 0 },
+  { x: 0, z: -3.65, kind: 'CityMega', rot: 0 },
+].map((p) => ({ max: 1, ...p }));
+
+// Streets: [x1, z1, x2, z2] centre lines, all ROAD_W wide.
+export const ROAD_W = 0.26;
+export const ROADS = [
+  [-4.9, -0.85, 4.9, -0.85],                       // the avenue across the plaza
+  [-1.32, -0.85, -1.32, -4.75], [1.32, -0.85, 1.32, -4.75],
+  [-3.35, -0.85, -3.35, -3.7], [3.35, -0.85, 3.35, -3.7],
+  [-3.35, -3.7, -1.32, -3.7], [3.35, -3.7, 1.32, -3.7],
+  [-1.9, -0.85, -1.9, 1.2], [1.9, -0.85, 1.9, 1.2],
 ];
 
-// What the board says the skyline should look like: [{ plot, seat (-1: nobody), floors }].
+// What the board says the skyline should look like: [{ plot, seat (-1: nobody), floors }]
+// (floors: for BuildSnap lots; landmarks have 1).
 export function skylinePlan(game) {
   const s = game.state;
   const props = s.players.map(() => 0), score = s.players.map(() => 0);
@@ -41,7 +62,7 @@ export function skylinePlan(game) {
     let budget = Math.floor(score[g] / 1.5) - mine.length;
     for (let grown = true; budget > 0 && grown;) {
       grown = false;
-      for (const t of mine) if (budget > 0 && t.floors < PLOTS[t.plot][4]) { t.floors++; budget--; grown = true; }
+      for (const t of mine) if (budget > 0 && t.floors < PLOTS[t.plot].max) { t.floors++; budget--; grown = true; }
     }
     plan.push(...mine);
   }

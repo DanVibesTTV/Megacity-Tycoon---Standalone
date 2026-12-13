@@ -243,7 +243,7 @@ async function play(match) {
   current.nets.sync(match.game);
   // The plaza skyline from the BuildSnap kit, growing with the city (models only).
   if (models?.snapKit) {
-    current.sky = createCitySkyline(st, { kit: models.snapKit, colors: seats.map((p) => p.color) });
+    current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, colors: seats.map((p) => p.color) });
     current.sky.setAnimated(getSettings().boardFx);
     current.sky.sync(match.game);
   }

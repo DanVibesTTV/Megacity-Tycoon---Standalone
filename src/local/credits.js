@@ -58,6 +58,23 @@ export const MODEL_CREDITS = [
     license: { name: 'Superhive Royalty Free License', url: 'https://superhivemarket.com/products/buildsnap' },
     changes: 'Kit pieces stacked into towers that grow with the city, scaled down, mesh simplified, walls darkened, lights recoloured in the player colours.',
   },
+  {
+    use: 'Plaza city landmarks (towers, TV-station slab, neon block)',
+    title: 'Futuristic City',
+    source: 'https://sketchfab.com/3d-models/futuristic-city-688a186605d4456c998544b7fe536081',
+    author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
+    license: { name: 'Sketchfab Standard', url: 'https://sketchfab.com/licenses' },
+    changes: 'Buildings taken out of the scene and placed on plaza lots, scaled down, textures resized and compressed, mesh simplified, darkened for night, lit windows recoloured in the player colours.',
+  },
+  {
+    // The download came without a licence file: CC BY per Daniel (2026-12-13). Title and link to confirm.
+    use: 'Plaza megastructure',
+    title: 'Futuristic city megastructure',
+    source: 'https://sketchfab.com/mortalityrexotable',
+    author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
+    license: CC_BY,
+    changes: 'Scaled down, textures resized and compressed, mesh simplified, darkened for night, lit windows recoloured in the player colours.',
+  },
 ];
 
 const SOFTWARE = [

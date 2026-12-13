@@ -129,9 +129,10 @@ audio files and they work offline in the packaged app.
 
 The pawns (BOT BLAST R-325, walking from square to square), the Food & Supply trucks, the
 Cybernetics drones, the Aérotrain monorail on a raised track loop around the outside of the board (curved corner
-pieces), the apartment towers (one building floor per apartment) and the plaza skyline (BuildSnap
-kit towers that grow as players buy properties, build apartments and unlock type tiers, lit in their
-owners' colours) are glTF models in `assets/models/`, about 11 MB in all.
+pieces), the apartment towers (one building floor per apartment) and the plaza city (streets, BuildSnap
+kit towers and Futuristic City landmarks up to a megastructure, built lot by lot as players buy
+properties and growing with apartments and type tiers, lit in their owners' colours) are glTF
+models in `assets/models/`, about 19 MB in all.
 Their glowing parts take each player's colour. Artists and licences are listed under **Credits** on
 the main menu and in `assets/models/CREDITS.md`. They are built from the full-size asset pack with
 `npm run models -- "<unzipped pack folder>"` (textures shrunk to WebP, meshes simplified, scaled to the
@@ -160,7 +161,7 @@ The paths match the original repository, so changes there are easy to compare an
 | `src/local/history-view.js`, `history.css` | Match history screen and its SVG charts (no chart library) |
 | `src/local/app.js`, `app.css`, `index.html` | setup screen, side panel and mouse controls |
 | `src/local/models.js`, `assets/models/` | 3D models (pawns, vehicles, monorail track, apartments); built by `tools/models/build-models.mjs` |
-| `src/local/city-skyline.js` | plaza skyline from the BuildSnap kit, growing with each player's properties, apartments and tiers |
+| `src/local/city-skyline.js`, `skyline-plan.js` | plaza city: streets, BuildSnap towers and Futuristic City landmarks, built and grown from each player's properties, apartments and tiers |
 | `src/local/credits.js` | Credits screen (model artists and licences) |
 | `tests/` | Megacity rules tests and the local loop's tests |
 | `tools/sim-megacity.mjs` | bot balance simulator |
