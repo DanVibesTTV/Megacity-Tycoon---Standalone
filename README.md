@@ -125,6 +125,16 @@ The sound effects are the original game's (`renderer/audio.js`, copied unchanged
 coins, building, cards and a win jingle. They are synthesized with the Web Audio API, so there are no
 audio files and they work offline in the packaged app.
 
+### 3D models
+
+The pawns (BOT BLAST R-325, walking from square to square), the Food & Supply trucks, the
+Cybernetics drones, the Aérotrain monorail with its track loop around the plaza and the apartment
+towers (one building floor per apartment) are glTF models in `assets/models/`, about 10 MB in all.
+Their glowing parts take each player's colour. Artists and licences are listed under **Credits** on
+the main menu and in `assets/models/CREDITS.md`. They are built from the full-size asset pack with
+`npm run models -- "<unzipped pack folder>"` (textures shrunk to WebP, meshes simplified, scaled to the
+board). If the files can't be loaded, the game falls back to its built-in shapes.
+
 ## Layout
 
 The paths match the original repository, so changes there are easy to compare and bring over.
@@ -147,6 +157,8 @@ The paths match the original repository, so changes there are easy to compare an
 | `src/local/history.js` | match history: per-round record of a game, last 10 games (localStorage; no DOM, tested in Node) |
 | `src/local/history-view.js`, `history.css` | Match history screen and its SVG charts (no chart library) |
 | `src/local/app.js`, `app.css`, `index.html` | setup screen, side panel and mouse controls |
+| `src/local/models.js`, `assets/models/` | 3D models (pawns, vehicles, monorail track, apartments); built by `tools/models/build-models.mjs` |
+| `src/local/credits.js` | Credits screen (model artists and licences) |
 | `tests/` | Megacity rules tests and the local loop's tests |
 | `tools/sim-megacity.mjs` | bot balance simulator |
 | `tools/serve.mjs` | tiny static server (ES modules don't load from `file://`) |

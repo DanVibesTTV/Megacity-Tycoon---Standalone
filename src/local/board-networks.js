@@ -162,19 +162,24 @@ const glow = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transp
 
 // ── the always-on lanes ──
 
-function buildLanes() {
+function buildLanes(models) {
   const group = new THREE.Group();
   const add = (geo, material, renderOrder = 0) => { const m = new THREE.Mesh(geo, material); m.renderOrder = renderOrder; group.add(m); };
 
-  // transit: a beam on pylons, a faint green line on top
   const T = LANES.transit;
-  const beams = [], pylons = [];
-  for (let k = 0; k < 8; k++) {
-    beams.push(beamPart(lanePt(T.ap, k / 8, T.y), lanePt(T.ap, (k + 1) / 8, T.y), 0.16, 0.08));
-    for (let n = 0; n < 4; n++) pylons.push(at(new THREE.CylinderGeometry(0.03, 0.045, T.y, 6), lanePt(T.ap, (k + n / 4 + 0.125) / 8, T.y / 2)));
+  if (models) {
+    // transit: the Aérotrain track, beam pieces on pillars all the way round, lit in the type colour
+    group.add(models.track(Array.from({ length: 8 }, (_, k) => lanePt(T.ap, k / 8, 0)), TOP + T.y, { lightColor: TYPE_COLORS.transit }));
+  } else {
+    // transit: a beam on pylons, a faint green line on top
+    const beams = [], pylons = [];
+    for (let k = 0; k < 8; k++) {
+      beams.push(beamPart(lanePt(T.ap, k / 8, T.y), lanePt(T.ap, (k + 1) / 8, T.y), 0.16, 0.08));
+      for (let n = 0; n < 4; n++) pylons.push(at(new THREE.CylinderGeometry(0.03, 0.045, T.y, 6), lanePt(T.ap, (k + n / 4 + 0.125) / 8, T.y / 2)));
+    }
+    add(merge([...beams, ...pylons]), lit('#2c2544'));
+    add(ribbon(lanePath(T.ap, 0, 1, T.y + 0.042), 0.05), glow(TYPE_COLORS.transit, 0.4));
   }
-  add(merge([...beams, ...pylons]), lit('#2c2544'));
-  add(ribbon(lanePath(T.ap, 0, 1, T.y + 0.042), 0.05), glow(TYPE_COLORS.transit, 0.4));
 
   // food: a dark road, white edge lines and a dashed centre line
   const F = LANES.food;
@@ -201,7 +206,9 @@ function buildLanes() {
 
 // ── vehicles and stations ──
 
-function vehicle(type, mats) {
+function vehicle(type, mats, models, color) {
+  const model = models?.vehicle(type, color);
+  if (model) return model;      // truck, drone, Aérotrain: already in board units
   const v = new THREE.Group();
   if (type === 'food') {               // truck: light trailer, cab in the player colour
     const trailer = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.2), mats.trailer);
@@ -234,7 +241,7 @@ function vehicle(type, mats) {
   return v;
 }
 
-function station(type, u, tier, mats) {
+function station(type, u, tier, mats, models) {
   const L = LANES[type];
   const g = new THREE.Group();
   const p = lanePt(L.ap, u, L.y);
@@ -247,7 +254,7 @@ function station(type, u, tier, mats) {
   }
   if (type === 'transit') {            // platform on the beam, a lit roof, a thick support
     const plat = new THREE.Mesh(new THREE.BoxGeometry(size * 1.2, 0.035, size * 1.2), mats.dark);
-    plat.position.copy(p).setY(p.y - 0.01);
+    plat.position.copy(p).setY(p.y - (models ? 0.075 : 0.01)); // with the Aérotrain: under its skirt
     const roof = new THREE.Mesh(new THREE.BoxGeometry(size * 1.2, 0.025, size * 0.55), mats.body);
     roof.position.copy(p).setY(p.y + 0.16 + tier * 0.04);
     const sup = new THREE.Mesh(new THREE.CylinderGeometry(0.04 + tier * 0.015, 0.06 + tier * 0.015, L.y, 6), mats.body);
@@ -288,9 +295,11 @@ function station(type, u, tier, mats) {
 
 // ── the module ──
 
-export function createBoardNetworks(stage, { colors }) {
+// models (optional): src/local/models.js; the Aérotrain track and the truck, drone and train
+// models replace the built-in shapes.
+export function createBoardNetworks(stage, { colors, models = null }) {
   const root = new THREE.Group();
-  root.add(buildLanes());
+  root.add(buildLanes(models));
   stage.scene.add(root);
   let dyn = new THREE.Group();
   root.add(dyn);
@@ -329,7 +338,7 @@ export function createBoardNetworks(stage, { colors }) {
       const L = LANES[o.type];
       const mats = matsFor(colors[o.seat]);
       const us = o.squares.map(squareU);
-      for (const u of us) dyn.add(station(o.type, u, o.tier, mats));
+      for (const u of us) dyn.add(station(o.type, u, o.tier, mats, models));
       const { from, len } = stretch(us);
       if (o.tier >= 2 && len > 0) {
         const base = o.type === 'food' ? L.half + 0.03 : o.type === 'transit' ? 0.11 : 0.1;
@@ -347,7 +356,7 @@ export function createBoardNetworks(stage, { colors }) {
         }
       }
       for (let n = 0; n < o.tier; n++) {
-        const v = vehicle(o.type, mats);
+        const v = vehicle(o.type, mats, models, colors[o.seat]);
         dyn.add(v);
         // laps per second: about two board units per second at speed 1, whatever the stretch length
         const speed = 0.18 / Math.max(len * 44, 1.2);
@@ -361,7 +370,8 @@ export function createBoardNetworks(stage, { colors }) {
   function place() {
     const now = performance.now();
     // Capped step: after a stall (hidden window, long frame) traffic resumes rather than leaps.
-    if (animated) clock += Math.min(now - last, 250) / 1000 * speedMul;
+    const dt = animated ? Math.min(now - last, 250) / 1000 : 0;
+    if (animated) clock += dt * speedMul;
     last = now;
     const t = animated ? clock : 0;
     for (const m of movers) {
@@ -373,7 +383,9 @@ export function createBoardNetworks(stage, { colors }) {
       const u = m.from + m.len * s;
       let ap = L.ap, y = L.y;
       if (m.type === 'food') ap += fwd ? -0.1 : 0.1;
-      if (m.type === 'transit') y += 0.04;
+      if (m.type === 'transit' && !models) y += 0.04; // the Aérotrain model sits on the beam top itself
+      if (m.type === 'cyber' && models) y += 0.08;
+      if (dt && m.v.userData.tick) m.v.userData.tick(dt);
       if (m.type === 'cyber' && animated) y += Math.sin(t * 3 + m.phase * 9) * 0.02;
       const dir = fwd ? 0.002 : -0.002;
       m.v.position.copy(lanePt(ap, u, y));

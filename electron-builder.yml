@@ -21,6 +21,7 @@ files:
   - src/**
   - showcase/**
   - vendor/**
+  - assets/**
 asar: true
 
 win:

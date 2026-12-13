@@ -1,0 +1,114 @@
+// The Credits screen (main menu → Credits): who made the 3D models and the libraries the game
+// uses, with their licences. The CC BY 4.0 models must be credited with title, author, source,
+// licence and what was changed; keep this list in step with assets/models/CREDITS.md.
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const CC_BY = { name: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' };
+const CHANGED = 'Scaled down, textures resized and compressed, mesh simplified, lights recoloured in the player colours.';
+
+export const MODEL_CREDITS = [
+  {
+    use: 'Player pawns',
+    title: 'FREE CHARACTER BOT BLAST R-325 BY Oscar CREATIVO',
+    source: 'https://sketchfab.com/3d-models/free-character-bot-blast-r-325-by-oscar-creativo-7c3843d203aa4044ae38f7a74645b345',
+    author: 'OSCAR CREATIVO', authorUrl: 'https://sketchfab.com/oscar_creativo',
+    license: CC_BY,
+    changes: `${CHANGED} Walk animation added.`,
+  },
+  {
+    use: 'Food & Supply trucks',
+    title: 'Cyberpunk Cargo Truck',
+    source: 'https://sketchfab.com/3d-models/cyberpunk-cargo-truck-023b9bee5d6442ffb8448871c74cfa61',
+    author: 'Jungle Jim', authorUrl: 'https://sketchfab.com/jungle_jim',
+    license: CC_BY,
+    changes: CHANGED,
+  },
+  {
+    use: 'Cybernetics drones',
+    title: 'Animated Drone',
+    source: 'https://sketchfab.com/3d-models/animated-drone-d47d61f8a78d4cce9f985ad7ade3e403',
+    author: 'hartwelkisaka', authorUrl: 'https://sketchfab.com/hartwelkisaka',
+    license: CC_BY,
+    changes: `${CHANGED} Only the hover animation is used.`,
+  },
+  {
+    use: 'Transit monorail and its track',
+    title: 'Aérotrain Jean Bertin I80 250',
+    source: 'https://sketchfab.com/3d-models/aerotrain-jean-bertin-i80-250-06925d234ed3412ab5b51daef9582650',
+    author: "Ralph's Workshop", authorUrl: 'https://sketchfab.com/RalphEdenbag',
+    license: CC_BY,
+    changes: `${CHANGED} Track piece repeated into a loop around the board.`,
+  },
+  {
+    use: 'Apartments',
+    title: 'Cyberpunk 2077 Inspired Building modular [PBR]',
+    source: 'https://sketchfab.com/3d-models/cyberpunk-2077-inspired-building-modular-pbr-998a737aef0f417cb328df08ecc83bd1',
+    author: 'abhayexe', authorUrl: 'https://sketchfab.com/abhayexe',
+    license: { name: 'Sketchfab Standard', url: 'https://sketchfab.com/licenses' },
+    changes: 'Split into floors stacked per apartment, scaled down, textures resized and compressed, tape lights recoloured in the player colours.',
+  },
+];
+
+const SOFTWARE = [
+  { name: 'three.js', url: 'https://threejs.org/', license: 'MIT', by: 'three.js authors' },
+  { name: 'Electron', url: 'https://www.electronjs.org/', license: 'MIT', by: 'OpenJS Foundation and Electron contributors' },
+];
+
+let box = null;
+let onClose = null;
+
+function el() {
+  if (box) return box;
+  box = document.createElement('div');
+  box.id = 'credits';
+  box.hidden = true;
+  document.body.append(box);
+  box.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]');
+    if (a) { e.preventDefault(); openLink(a.href); return; }
+    if (e.target.closest('.close') || e.target === box) close();
+  });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) { e.stopPropagation(); close(); } }, true);
+  return box;
+}
+
+// Links open in the player's browser (desktop app), or a new tab.
+function openLink(url) {
+  const desktop = window.megacityDesktop;
+  if (desktop?.openExternal) return desktop.openExternal(url);
+  window.open(url, '_blank', 'noopener');
+}
+
+const link = (url, text) => `<a href="${esc(url)}">${esc(text)}</a>`;
+
+export function openCredits({ onClose: cb = null } = {}) {
+  onClose = cb;
+  const b = el();
+  b.innerHTML = `
+    <div class="cr">
+      <header><h1>Credits</h1><span class="grow"></span><button class="close primary">Back</button></header>
+      <div class="cr-body">
+        <p class="cr-lead">Megacity Tycoon by DanVibesTTV. 3D models by these artists, used under their licences:</p>
+        ${MODEL_CREDITS.map((c) => `
+          <section class="cr-item">
+            <small>${esc(c.use)}</small>
+            <p>“${link(c.source, c.title)}” by ${link(c.authorUrl, c.author)}, licensed under ${link(c.license.url, c.license.name)}.</p>
+            <p class="cr-changes">Changes: ${esc(c.changes)}</p>
+          </section>`).join('')}
+        <h2>Software</h2>
+        ${SOFTWARE.map((s) => `<p>${link(s.url, s.name)} · ${esc(s.license)} licence · ${esc(s.by)}</p>`).join('')}
+      </div>
+    </div>`;
+  b.hidden = false;
+}
+
+export function creditsOpen() { return !!box && !box.hidden; }
+
+function close() {
+  el().hidden = true;
+  const cb = onClose;
+  onClose = null;
+  cb?.();
+}
+
