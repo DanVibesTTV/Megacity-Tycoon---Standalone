@@ -5,8 +5,10 @@
 // (musicVolume, muted), and change at once.
 //
 // The files are loudness-normalized to about -14 LUFS (tools/music/build-music.mjs), so no
-// track is louder than another. Tracks stream from disk through <audio> elements: nothing is
-// decoded up front, so starting the game stays quick.
+// track is louder than another. Each track's file (2-3 MB) is read into memory before it
+// plays, so playback never depends on streaming from disk (a streaming hiccup used to stop a
+// track part-way and skip to the next). If decoding still fails mid-track, it picks up again
+// where it stopped, once, before moving on.
 //
 // Use:
 //   const music = new Music({ volume: 0.5 });
@@ -81,22 +83,55 @@ export class Music {
   }
 
   #start(track, loop) {
-    const a = new Audio(new URL(track.file, this.baseUrl).href);
+    const a = new Audio();
     a.dataset.title = track.title;
     a.loop = loop;
     a.preload = 'auto';
     a.volume = 0;
     const mode = this.mode;
-    if (!loop) a.addEventListener('ended', () => { if (this.audio === a && this.mode === mode) { this.audio = null; this.#next(); } });
-    // A missing or broken file skips to the next track instead of stopping the music.
+    const current = () => this.audio === a && this.mode === mode;
+    if (!loop) a.addEventListener('ended', () => { if (current()) { this.audio = null; this.#next(); } });
+    let resumed = false;
     a.addEventListener('error', () => {
-      console.warn('[music] could not play', track.file);
-      if (this.audio === a && !loop && this.mode === mode) { this.audio = null; setTimeout(() => this.mode === mode && !this.audio && this.#next(), 1000); }
+      if (!current()) return;
+      const at = a.currentTime;
+      console.warn('[music] playback error', track.file, a.error?.code, a.error?.message, `at ${at.toFixed(1)}s`);
+      // Mid-track: reload and carry on from the same spot (once).
+      if (!resumed && a.dataset.blob && at > 0) {
+        resumed = true;
+        a.src = a.dataset.blob;
+        a.addEventListener('loadedmetadata', () => { a.currentTime = at; }, { once: true });
+        this.#playEl(a);
+        return;
+      }
+      // A missing or broken file skips to the next track (the menu theme just stops).
+      if (!loop) { this.audio = null; setTimeout(() => this.mode === mode && !this.audio && this.#next(), 1000); }
     });
     this.audio = a;
     this.fade = 0;
-    a.play().catch((err) => { if (err?.name === 'NotAllowedError') this.blocked = true; });
     this.#ramp();
+    this.#load(track).then((url) => {
+      if (!current()) { if (url) URL.revokeObjectURL(url); return; }
+      if (url) a.dataset.blob = url;
+      a.src = url ?? new URL(track.file, this.baseUrl).href; // fallback: stream the file
+      this.#playEl(a);
+    });
+  }
+
+  // The whole file as a blob: URL, or null if it can't be fetched.
+  async #load(track) {
+    try {
+      const res = await fetch(new URL(track.file, this.baseUrl));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return URL.createObjectURL(await res.blob());
+    } catch (err) {
+      console.warn('[music] could not load', track.file, err);
+      return null;
+    }
+  }
+
+  #playEl(a) {
+    a.play().catch((err) => { if (err?.name === 'NotAllowedError') this.blocked = true; });
   }
 
   // Raises the current track's fade to 1 over FADE_MS.
@@ -118,7 +153,13 @@ export class Music {
     const id = setInterval(() => {
       const k = Math.max(0, 1 - (performance.now() - t0) / FADE_MS);
       a.volume = v0 * k;
-      if (k <= 0) { clearInterval(id); a.pause(); a.removeAttribute('src'); a.load(); }
+      if (k <= 0) {
+        clearInterval(id);
+        a.pause();
+        a.removeAttribute('src');
+        a.load();
+        if (a.dataset.blob) URL.revokeObjectURL(a.dataset.blob);
+      }
     }, 50);
   }
 

@@ -6,7 +6,8 @@
 // Run: npm run desktop
 
 import { app, BrowserWindow, ipcMain, Menu, net, protocol, screen, shell } from 'electron';
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync, statSync, createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sanitizeSettings, effectiveResolution, resolutionsFor } from '../src/settings/display.js';
@@ -184,6 +185,31 @@ ipcMain.handle('update:install', () => installUpdate());
 
 // ── app ──
 
+// Partial responses for Range requests (audio). net.fetch of a file:// URL ignores Range and
+// returns the whole file from byte 0; a media element that asks for "the rest from byte N" then
+// gets the wrong bytes, its decoder fails, and the track stops part-way.
+const MIME = { '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
+function rangeResponse(file, header) {
+  let size;
+  try { size = statSync(file).size; } catch { return new Response('not found', { status: 404 }); }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  let start = m && m[1] !== '' ? Number(m[1]) : NaN;
+  let end = m && m[2] !== '' ? Number(m[2]) : size - 1;
+  if (m && m[1] === '' && m[2] !== '') { start = Math.max(0, size - Number(m[2])); end = size - 1; } // bytes=-N
+  end = Math.min(end, size - 1);
+  if (!Number.isFinite(start) || start > end) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+  }
+  const type = MIME[file.slice(file.lastIndexOf('.')).toLowerCase()] ?? 'application/octet-stream';
+  return new Response(Readable.toWeb(createReadStream(file, { start, end })), {
+    status: 206,
+    headers: {
+      'Content-Type': type, 'Accept-Ranges': 'bytes',
+      'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1),
+    },
+  });
+}
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   // Serves the repository's files for app://game/… (read-only, never outside the game folder).
@@ -191,6 +217,8 @@ app.whenReady().then(() => {
     const path = decodeURIComponent(new URL(req.url).pathname);
     const file = normalize(join(root, path));
     if (file !== root && !file.startsWith(root + sep)) return new Response('forbidden', { status: 403 });
+    const range = req.headers.get('range');
+    if (range) return rangeResponse(file, range);
     return net.fetch(pathToFileURL(file).toString());
   });
   settings = loadSettings();
