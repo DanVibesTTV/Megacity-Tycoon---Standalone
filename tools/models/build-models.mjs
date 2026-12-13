@@ -182,18 +182,19 @@ async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinM
   }
   const steps = [dedup(), prune(), resample(), weld()];
   if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error }));
-  // What the simplifier still couldn't reduce (texture seams everywhere): cluster it.
-  if (dense.size) steps.push(() => {
-    for (const prim of dense) {
+  if (dense.size) steps.push(normals({ overwrite: false }), weld());
+  if (joinMeshes) steps.push(join({ keepNamed: false }));
+  // What the simplifier still couldn't reduce (texture seams everywhere): cluster it, after the
+  // join so merged parts are counted whole.
+  if (Number.isFinite(heavy)) steps.push(() => {
+    for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
       const idx = prim.getIndices();
-      if (!idx || idx.getCount() / 3 <= heavy) continue;
+      if (!idx || idx.getCount() / 3 <= heavy || prim.getAttribute('JOINTS_0')) continue;
       const [out] = MeshoptSimplifier.simplifySloppy(new Uint32Array(idx.getArray()), new Float32Array(prim.getAttribute('POSITION').getArray()), 3, null, Math.floor(heavy / 2) * 3, 0.01);
       prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(out).setBuffer(idx.getBuffer()));
       compactPrimitive(prim);
     }
   });
-  if (dense.size) steps.push(normals({ overwrite: false }), weld());
-  if (joinMeshes) steps.push(join({ keepNamed: false }));
   steps.push(prune(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }));
   await doc.transform(...steps);
   doc.createExtension(EXTTextureWebP).setRequired(true);
@@ -547,6 +548,63 @@ async function buildMega() {
   await finish(doc, 'city-mega.glb', { size: 1024, ratio: 0.5, error: 0.004, joinMeshes: true });
 }
 
+// ── 8. Road kit → plaza street pieces ──
+// "Road Modular": one atlas texture; the game lays the plaza's street network from these tiles
+// (src/local/city-skyline.js). Pieces are centred, on y = 0, one road width = ROAD_W board units.
+//   RoadStraight runs along Z; RoadCross is open on all sides; RoadT is closed on +X;
+//   RoadCurve joins the +Z and −X sides; LightPole stands at its own origin.
+async function buildRoads() {
+  const folder = 'road-modular';
+  const doc = await io.read(path.join(SRC, folder, 'source', 'Untitled3.glb'));
+  bakeTransforms(doc);
+  const under = (name) => (n) => [n, ...ancestors(n)].some((a) => a.getName() === name);
+  const g = regroup(doc, {
+    RoadStraight: under('Road_33'), RoadCross: under('Crossroad_17'), RoadT: under('Road entrance_22'),
+    RoadCurve: under('Short curve_30'), RoadCrossing: under('Pedestrian crossing_25'), LightPole: under('Light pole_24'),
+  });
+  const S = 0.34 / 11.75; // road width (with pavements) → 0.34 board units
+  for (const [name, node] of Object.entries(g)) { placePart(node, S); node.setExtras({ ...node.getExtras(), kind: name, credit: 'road-modular' }); }
+  await finish(doc, 'roads.glb', { size: 1024, ratio: 0.9, error: 0.001, joinMeshes: true });
+}
+
+// ── 9. Two more city blocks for the plaza (late-game landmarks) ──
+// Futuristic Dystopian City (gameready): an arcology of stacked blocks, skybridges and signs.
+// Cyberpunk City: a Times Square style block full of advertising screens. Both are whole scenes
+// (each building isn't separate), so each becomes one landmark, heavily simplified.
+async function buildBlock({ folder, file, out, kind, fit, ratio, heavy, clipBelow = null }) {
+  const doc = await io.read(path.join(SRC, folder, 'source', file));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  bakeTransforms(doc);
+  const g = regroup(doc, { [kind]: () => true });
+  if (clipBelow != null) dropBelow(doc, g[kind], clipBelow);
+  const box = boundsOf([g[kind]]);
+  const scale = Math.min(fit[0] / (box.max.x - box.min.x), fit[1] / (box.max.z - box.min.z));
+  placePart(g[kind], scale);
+  g[kind].setExtras({ ...g[kind].getExtras(), kind, credit: folder });
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  await finish(doc, out, { size: 1024, ratio, error: 0.02, heavy, joinMeshes: true });
+}
+// Drops the triangles lying wholly below y (source units, after bakeTransforms).
+function dropBelow(doc, node, y) {
+  node.traverse((n) => {
+    const mesh = n.getMesh();
+    if (!mesh) return;
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION').getArray();
+      const idx = prim.getIndices()?.getArray() ?? Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
+      const keep = [];
+      for (let t = 0; t < idx.length; t += 3) {
+        if (Math.max(pos[idx[t] * 3 + 1], pos[idx[t + 1] * 3 + 1], pos[idx[t + 2] * 3 + 1]) >= y) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+      }
+      if (!keep.length) { mesh.removePrimitive(prim); continue; }
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(keep)).setBuffer(prim.getAttribute('POSITION').getBuffer()));
+    }
+  });
+}
+// The arcology's support stems reach far below its street level (y ≈ −10): cut there.
+const buildDystopia = () => buildBlock({ folder: 'futuristic-dystopian-city-gameready', file: 'Untitled.glb', out: 'city-dystopia.glb', kind: 'CityDystopia', fit: [1.6, 2.2], ratio: 0.12, heavy: 2500, clipBelow: -10 });
+const buildCyberBlock = () => buildBlock({ folder: 'cyberpunk-city', file: 'scene.glb', out: 'city-cyberpunk.glb', kind: 'CityCyberpunk', fit: [1.7, 1.2], ratio: 0.05, heavy: 4000 });
+
 const only = process.argv[3]?.split(',');
-const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega };
+const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock };
 for (const [name, job] of Object.entries(jobs)) if (!only || only.includes(name)) await job();

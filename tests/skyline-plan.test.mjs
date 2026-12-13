@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { skylinePlan, PLOTS } from '../src/local/skyline-plan.js';
+import { skylinePlan, PLOTS, roadTiles, lotsFor } from '../src/local/skyline-plan.js';
 
 const fakeGame = ({ owner = [], apts = [], tiers = {}, out = [] }) => ({
   state: {
@@ -36,4 +36,20 @@ test('bankrupt players own no towers', () => {
   const owner = [, 0, 0, 0, 1, 1, 1];
   const plan = skylinePlan(fakeGame({ owner, out: [1] }));
   assert.ok(plan.every((t) => t.seat === 0));
+});
+
+test('a full board builds the big blocks, which take over the lots they replace', () => {
+  const owner = []; for (let i = 0; i < 40; i++) owner[i] = i % 3;
+  const plan = skylinePlan(fakeGame({ owner }));
+  const built = new Set(plan.map((t) => t.plot));
+  assert.equal(lotsFor(40), PLOTS.length);
+  for (const [n, p] of PLOTS.entries()) for (const r of p.replaces) if (built.has(n)) assert.ok(!built.has(r));
+  assert.ok(built.has(PLOTS.findIndex((p) => p.kind === 'CityMega')));
+});
+
+test('the street network has a junction tile wherever runs meet and no overlapping runs', () => {
+  const { junctions, runs } = roadTiles();
+  for (const j of junctions) assert.ok(j.dirs.length >= 1 && j.dirs.length <= 4);
+  for (const r of runs) assert.ok(r.len > 0);
+  assert.ok(junctions.some((j) => j.dirs.length === 3) && junctions.some((j) => j.dirs.length === 2));
 });

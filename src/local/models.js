@@ -10,11 +10,13 @@
 //   models.pawn(color)        → { body, main, accent, walking(on), tick(dt) }
 //   models.vehicle(type, color) → Object3D (food: truck, cyber: drone, transit: train) | null
 //   models.track(segments, y) → Object3D: the monorail, straight beam pieces and bent corner pieces on pillars
-//   models.aptLevel(k, color) → Object3D for apartment k (0..3), with userData.height / tint(color)
+//   models.aptLevel(k, color, seed) → Object3D for apartment k (0..3), with userData.height / tint(color);
+//                               seed (the square) picks the tower's colour scheme and module turns
 //   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
 //                               { cell, pieces: { role: [[{ geometry, material }], …] } }
 //   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
-//                               CitySmall, CityBridge, CityMega), lit windows in `color`; userData.size
+//                               CitySmall, CityBridge, CityMega, CityDystopia, CityCyberpunk), lit windows in `color`; userData.size
+//   models.roadKit            → { RoadStraight, RoadCross, RoadT, RoadCurve, RoadCrossing, LightPole }: street tiles
 //   models.setAmbient(on)     → idle animations (pawns breathing, drone rotors) while board animations are on
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version); the renderer only gets
@@ -35,6 +37,9 @@ const FILES = {
   snap: 'buildsnap.glb',
   city: 'city.glb',
   mega: 'city-mega.glb',
+  dystopia: 'city-dystopia.glb',
+  cyberblock: 'city-cyberpunk.glb',
+  roads: 'roads.glb',
 };
 const BASE = new URL('../../assets/models/', import.meta.url);
 
@@ -80,7 +85,27 @@ async function load(stage) {
 // those materials.
 // baseTint: how far the glowing parts' base colour moves to the player colour (0..1); without
 // it a white base (tape text, light strips) washes the colour out.
-function tinted(src, color, strength, { skinned = false, baseTint = 0.7 } = {}) {
+// A copy of material m whose colours (base colour and texture) are rotated round the colour
+// wheel by `hue` radians. One shader program serves every angle (the angle is a uniform).
+function hueShifted(m, hue) {
+  const c = m.clone();
+  c.onBeforeCompile = (shader) => {
+    shader.uniforms.uHue = { value: hue };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `uniform float uHue;
+vec3 hueRotate(vec3 col, float a) {
+  const vec3 k = vec3(0.57735);
+  float c = cos(a);
+  return col * c + cross(k, col) * sin(a) + k * dot(k, col) * (1.0 - c);
+}
+void main() {`)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb = max(hueRotate(diffuseColor.rgb, uHue), 0.0);');
+  };
+  c.customProgramCacheKey = () => 'hueShift';
+  return c;
+}
+
+function tinted(src, color, strength, { skinned = false, baseTint = 0.7, hue = null } = {}) {
   const obj = skinned ? cloneSkinned(src) : src.clone(true);
   const glow = [];
   const tintOnly = [];
@@ -101,7 +126,14 @@ function tinted(src, color, strength, { skinned = false, baseTint = 0.7 } = {}) 
       }
       return c;
     }
-    if (!m.userData.playerGlow) return m;
+    if (!m.userData.playerGlow) {
+      if (hue == null) return m;
+      // hue: this copy's own colour scheme: the plain materials' colours (textures included)
+      // turned round the colour wheel by `hue` radians
+      let c = copies.get(m);
+      if (!c) { c = hueShifted(m, hue); copies.set(m, c); }
+      return c;
+    }
     let c = copies.get(m);
     if (!c) {
       c = m.clone();
@@ -399,15 +431,25 @@ function createLibrary(gltf) {
   }
 
   // ── apartments: base, two window floors, roof floor ──
+  // Every tower gets its own look, fixed by its square (seed): a random colour scheme for the
+  // walls (the owner's colour stays on the glowing tapes), and each module turned by a random
+  // multiple of 90° and, for the window floors, randomly mirrored, so no two towers match.
   const aptParts = ['AptBase', 'AptMid', 'AptMid', 'AptTop'].map((n) => part(gltf.apartments, n));
   const aptHeights = aptParts.map((p) => p?.userData.stack ?? 0.3);
-  function aptLevel(k, color) {
+  const rand = (seed, k) => {
+    let h = Math.imul((seed + 1) * 2654435761, 1) ^ Math.imul(k + 7, 40503);
+    h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  function aptLevel(k, color, seed = 0) {
     const src = aptParts[Math.min(k, 3)];
     if (!src) return null;
-    const { obj, tint } = tinted(src, color, GLOW.apt);
+    const hue = rand(seed, 99) * Math.PI * 2; // the tower's colour scheme
+    const { obj, tint } = tinted(src, color, GLOW.apt, { hue });
     obj.position.set(0, 0, 0);
     const g = wrap(obj);
-    if (k === 2) obj.rotation.y = Math.PI / 2; // the second window floor turned, so it isn't a copy
+    obj.rotation.y = Math.floor(rand(seed, k) * 4) * Math.PI / 2;
+    if ((k === 1 || k === 2) && rand(seed, k + 10) < 0.5) obj.scale.x = -1; // mirrored window floor
     g.userData.tint = tint;
     g.userData.height = aptHeights[Math.min(k, 3)];
     return g;
@@ -441,11 +483,13 @@ function createLibrary(gltf) {
 
   // ── Futuristic City landmarks (plaza) ──
   const landmarks = {};
-  for (const g of [gltf.city, gltf.mega]) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
+  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock]) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
   // Their daylight concrete is near white: darker for the night-time plaza (lit parts stay bright).
+  // The Futuristic City sets are lit for day; the dystopian and cyberpunk blocks are already dark.
+  const DIM = { CityDystopia: 1, CityCyberpunk: 0.75 };
   const dimmed = new Set();
-  for (const n of Object.values(landmarks)) n.traverse((o) => {
-    for (const m of o.isMesh ? [o.material].flat() : []) if (!dimmed.has(m) && !m.userData.playerGlow) { m.color.multiplyScalar(0.5); dimmed.add(m); }
+  for (const [kind, n] of Object.entries(landmarks)) n.traverse((o) => {
+    for (const m of o.isMesh ? [o.material].flat() : []) if (!dimmed.has(m)) { m.color.multiplyScalar(DIM[kind] ?? 0.5); dimmed.add(m); }
   });
   function landmark(kind, color) {
     const src = landmarks[kind];
@@ -458,8 +502,14 @@ function createLibrary(gltf) {
     return g;
   }
 
+  // ── road kit: street tiles for the plaza (see city-skyline.js for how they are laid) ──
+  const roadKit = {};
+  for (const n of gltf.roads.scene.children) if (n.userData.kind) { n.position.set(0, 0, 0); roadKit[n.userData.kind] = n; }
+  // Daylight asphalt and pavements, toned down for the night-time plaza like the buildings.
+  gltf.roads.scene.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (!dimmed.has(m)) { m.color.multiplyScalar(0.42); dimmed.add(m); } });
+
   return {
-    pawn, vehicle, track, aptLevel, aptY, snapKit, landmark,
+    pawn, vehicle, track, aptLevel, aptY, snapKit, landmark, roadKit,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;

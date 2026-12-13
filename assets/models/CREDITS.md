@@ -13,6 +13,9 @@ from `src/local/credits.js`; keep the two in step. The original licence files ar
 | Plaza skyline (`buildsnap.glb`) | [Buildsnap - Procedural Buildings](https://superhivemarket.com/products/buildsnap) | Buildsnap (Superhive) | Superhive Royalty Free License (bought; may be used in the game, but the kit itself may not be resold, redistributed or repackaged) |
 | Plaza city landmarks (`city.glb`) | [Futuristic City](https://sketchfab.com/3d-models/futuristic-city-688a186605d4456c998544b7fe536081) | [golukumar](https://sketchfab.com/mortalityrexotable) | [Sketchfab Standard](https://sketchfab.com/licenses) (per its licence file) |
 | Plaza megastructure (`city-mega.glb`) | [Futuristic City](https://sketchfab.com/3d-models/futuristic-city-6fdf07c39ac945b2a3835932e72c5234) (source download, no licence file; CC BY per the uploader's page) | [golukumar](https://sketchfab.com/mortalityrexotable) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Plaza arcology block (`city-dystopia.glb`) | [Futuristic Dystopian City (gameready)](https://sketchfab.com/3d-models/futuristic-dystopian-city-gameready-925230e8f5ef414d96e32e75078f9b58) | to confirm (no licence file in the download) | to confirm |
+| Plaza advertising block (`city-cyberpunk.glb`) | [Cyberpunk City](https://sketchfab.com/3d-models/cyberpunk-city-3f24e5c5bf924f46b30d9a392afa9624) | to confirm | to confirm |
+| Plaza streets (`roads.glb`) | [Road Modular](https://sketchfab.com/3d-models/road-modular-74f74f8569ac410f80266d3f1603bffd) | to confirm | to confirm |
 
 CC BY 4.0 asks for the title, author, source, licence and a note of changes. Changes made by
 `tools/models/build-models.mjs`: scaled to board units, textures resized and stored as WebP,
@@ -35,5 +38,7 @@ Godot can import the same files. Named parts: `Pawn` (clips `idle`, `walk`), `Tr
 ground / wall / corner / roof / trim / top; one cell = `extras.cell` board units; the BuildSnap
 file is read from the pack folder's `BuildSnap.glb`), `CityTower` / `CitySlim` / `CityStation` /
 `CitySmall` / `CityBridge` / `CityMega` (`extras.size`; from the pack folders `futuristic_city/`
-and `futuristic-city-mega/`, the two Futuristic City downloads unzipped). Materials named `PLAYER_GLOW` glow in the
+and `futuristic-city-mega/`, the two Futuristic City downloads unzipped), `CityDystopia`, `CityCyberpunk`
+(pack folders `futuristic-dystopian-city-gameready/`, `cyberpunk-city/`), and the road tiles
+`RoadStraight` / `RoadCross` / `RoadT` / `RoadCurve` / `RoadCrossing` / `LightPole` (`road-modular/`). Materials named `PLAYER_GLOW` glow in the
 player's colour; `extras.playerTint` marks parts tinted towards it.
