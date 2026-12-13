@@ -9,7 +9,7 @@
 //     apartments + 2 × type tiers, capped per lot so nothing hides the squares at the top
 // New floors and new towers rise in (when board animations are on).
 //
-//   const sky = createCitySkyline(stage, { kit: models.snapKit, landmark: models.landmark, colors });
+//   const sky = createCitySkyline(stage, { kit: models.snapKit, landmark: models.landmark, roadKit: models.roadKit, colors });
 //   sky.sync(game); sky.setAnimated(on); sky.dispose();
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version): the renderer gets
@@ -17,7 +17,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { PLOTS, ROADS, ROAD_W, skylinePlan } from './skyline-plan.js';
+import { PLOTS, ROADS, ROAD_W, skylinePlan, roadTiles } from './skyline-plan.js';
 
 const TOP = 0.402;          // the board's top face (renderer: THICK + BEVEL + 0.002)
 const NEUTRAL = '#22d3ee';  // light strips before anybody owns a tower
@@ -27,7 +27,7 @@ const TINT = 0.45;
 // Small deterministic hash, so a tower keeps its look as it grows.
 const pick = (list, ...k) => list[Math.abs(k.reduce((h, v) => Math.imul(h ^ (v + 0x9e37), 0x85ebca6b) >>> 0, 0x2545f491)) % list.length];
 
-export function createCitySkyline(stage, { kit, landmark = null, colors }) {
+export function createCitySkyline(stage, { kit, landmark = null, roadKit = null, colors }) {
   const root = new THREE.Group();
   root.name = 'citySkyline';
   stage.scene.add(root);
@@ -158,8 +158,59 @@ export function createCitySkyline(stage, { kit, landmark = null, colors }) {
     return kerbMats.get(color);
   };
 
-  // Streets: dark asphalt with a dashed centre line and lit edges, always there.
-  const roads = (() => {
+  // Streets, always there: tiles from the road kit (junction pieces where runs meet, straight
+  // pieces stretched between them, light poles along the way), or plain asphalt strips without it.
+  const roads = roadKit?.RoadStraight ? kitRoads() : plainRoads();
+  function kitRoads() {
+    const { junctions, runs } = roadTiles();
+    const parts = new Map(); // material → geometries
+    const put = (src, m) => {
+      src.updateMatrixWorld(true);
+      src.traverse((o) => {
+        if (!o.isMesh) return;
+        const geo = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(m, o.matrixWorld));
+        for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+        if (!parts.has(o.material)) parts.set(o.material, []);
+        parts.get(o.material).push(geo);
+      });
+    };
+    const at = (x, z, rot, sx = 1, sz = 1, y = 0.004) => new THREE.Matrix4().makeTranslation(x, TOP + y, z)
+      .multiply(new THREE.Matrix4().makeRotationY(rot)).multiply(new THREE.Matrix4().makeScale(sx, 1, sz));
+    const has = (j, d) => j.dirs.includes(d);
+    // Kit orientation: straight along Z; T closed on +X; curve joining +Z and −X.
+    const CURVES = [[0, '+z', '-x'], [Math.PI / 2, '+x', '+z'], [Math.PI, '+x', '-z'], [-Math.PI / 2, '-x', '-z']];
+    const T_ROT = { '+x': 0, '-x': Math.PI, '+z': -Math.PI / 2, '-z': Math.PI / 2 };
+    const straightLen = new THREE.Box3().setFromObject(roadKit.RoadStraight).getSize(new THREE.Vector3()).z;
+    const tile = ROAD_W / straightLen;
+    for (const j of junctions) {
+      const n = j.dirs.length;
+      if (n === 4) put(roadKit.RoadCross, at(j.x, j.z, 0));
+      else if (n === 3) put(roadKit.RoadT, at(j.x, j.z, T_ROT[['+x', '-x', '+z', '-z'].find((d) => !has(j, d))]));
+      else if (n === 2 && (has(j, '+x') && has(j, '-x') || has(j, '+z') && has(j, '-z'))) put(roadKit.RoadStraight, at(j.x, j.z, has(j, '+x') ? Math.PI / 2 : 0, 1, tile));
+      else if (n === 2) put(roadKit.RoadCurve, at(j.x, j.z, CURVES.find(([, a, b]) => has(j, a) && has(j, b))[0]));
+      else put(roadKit.RoadStraight, at(j.x, j.z, has(j, '+x') || has(j, '-x') ? Math.PI / 2 : 0, 1, tile));
+    }
+    runs.forEach((r, n) => {
+      const piece = r.len > 0.5 && n % 3 === 1 ? roadKit.RoadCrossing ?? roadKit.RoadStraight : roadKit.RoadStraight;
+      const len0 = piece === roadKit.RoadStraight ? straightLen : ROAD_W;
+      put(piece, at(r.x, r.z, r.alongX ? Math.PI / 2 : 0, 1, r.len / len0));
+      // light poles on long runs, alternating sides
+      if (roadKit.LightPole && r.len > 0.6) {
+        const side = n % 2 ? 1 : -1, off = ROAD_W / 2 - 0.02;
+        const px = r.alongX ? r.x : r.x + side * off, pz = r.alongX ? r.z + side * off : r.z;
+        put(roadKit.LightPole, at(px, pz, (r.alongX ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : (side > 0 ? Math.PI : 0)), 1, 1, 0));
+      }
+    });
+    const group = new THREE.Group();
+    group.name = 'cityStreets';
+    for (const [mat, geos] of parts) {
+      const merged = mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)));
+      geos.forEach((g) => g.dispose());
+      if (merged) group.add(new THREE.Mesh(merged, mat));
+    }
+    return group;
+  }
+  function plainRoads() {
     const cv = document.createElement('canvas');
     cv.width = 64; cv.height = 64;
     const g = cv.getContext('2d');
@@ -182,7 +233,7 @@ export function createCitySkyline(stage, { kit, landmark = null, colors }) {
     const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.1 }));
     mesh.name = 'cityStreets';
     return mesh;
-  })();
+  }
   root.add(roads);
 
   function drop(t) {
@@ -225,9 +276,8 @@ export function createCitySkyline(stage, { kit, landmark = null, colors }) {
       for (const t of towers.values()) drop(t);
       towers.clear();
       for (const m of [...glowMats.values(), ...tintMats.values(), ...kerbMats.values()]) m.dispose();
-      roads.geometry.dispose();
-      roads.material.map.dispose();
-      roads.material.dispose();
+      roads.traverse((o) => o.geometry?.dispose()); // the kit's material stays (shared)
+      if (roads.isMesh) { roads.material.map.dispose(); roads.material.dispose(); }
       stage.scene.remove(root);
     },
   };

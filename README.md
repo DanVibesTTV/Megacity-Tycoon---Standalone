@@ -129,10 +129,11 @@ audio files and they work offline in the packaged app.
 
 The pawns (BOT BLAST R-325, walking from square to square), the Food & Supply trucks, the
 Cybernetics drones, the Aérotrain monorail on a raised track loop around the outside of the board (curved corner
-pieces), the apartment towers (one building floor per apartment) and the plaza city (streets, BuildSnap
-kit towers and Futuristic City landmarks up to a megastructure, built lot by lot as players buy
-properties and growing with apartments and type tiers, lit in their owners' colours) are glTF
-models in `assets/models/`, about 19 MB in all.
+pieces), the apartment towers (one building floor per apartment) and the plaza city (a street network from a road kit, BuildSnap
+kit towers and Futuristic City landmarks, then a megastructure, an advertising block and an
+arcology that take over smaller lots, built lot by lot as players buy properties and growing with
+apartments and type tiers, lit in their owners' colours) are glTF models in `assets/models/`,
+about 24 MB in all. Every apartment tower gets its own colour scheme and module turns.
 Their glowing parts take each player's colour. Artists and licences are listed under **Credits** on
 the main menu and in `assets/models/CREDITS.md`. They are built from the full-size asset pack with
 `npm run models -- "<unzipped pack folder>"` (textures shrunk to WebP, meshes simplified, scaled to the

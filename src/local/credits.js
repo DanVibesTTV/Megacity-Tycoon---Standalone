@@ -67,13 +67,38 @@ export const MODEL_CREDITS = [
     changes: 'Buildings taken out of the scene and placed on plaza lots, scaled down, textures resized and compressed, mesh simplified, darkened for night, lit windows recoloured in the player colours.',
   },
   {
-    // The download came without a licence file: CC BY per Daniel (2026-12-13). Title and link to confirm.
+    // The source download came without a licence file: CC BY and this link per Daniel (2026-12-13).
     use: 'Plaza megastructure',
-    title: 'Futuristic city megastructure',
-    source: 'https://sketchfab.com/mortalityrexotable',
+    title: 'Futuristic City',
+    source: 'https://sketchfab.com/3d-models/futuristic-city-6fdf07c39ac945b2a3835932e72c5234',
     author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
     license: CC_BY,
     changes: 'Scaled down, textures resized and compressed, mesh simplified, darkened for night, lit windows recoloured in the player colours.',
+  },
+  {
+    // No licence file in the download; author and licence per Daniel (2026-12-13).
+    use: 'Plaza arcology block',
+    title: 'Futuristic Dystopian City (gameready)',
+    source: 'https://sketchfab.com/3d-models/futuristic-dystopian-city-gameready-925230e8f5ef414d96e32e75078f9b58',
+    author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
+    license: { name: 'Sketchfab Standard', url: 'https://sketchfab.com/licenses' },
+    changes: 'Cut at street level, scaled down, textures resized and compressed, mesh simplified.',
+  },
+  {
+    use: 'Plaza advertising block',
+    title: 'Cyberpunk City',
+    source: 'https://sketchfab.com/3d-models/cyberpunk-city-3f24e5c5bf924f46b30d9a392afa9624',
+    author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
+    license: CC_BY,
+    changes: 'Scaled down, textures resized and compressed, mesh simplified, darkened for night.',
+  },
+  {
+    use: 'Plaza streets',
+    title: 'Road Modular',
+    source: 'https://sketchfab.com/3d-models/road-modular-74f74f8569ac410f80266d3f1603bffd',
+    author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
+    license: CC_BY,
+    changes: 'Road tiles laid into the plaza street network (straight pieces stretched), scaled down, texture resized and compressed, darkened for night.',
   },
 ];
 

@@ -377,7 +377,7 @@ function drawPanel(cv, state, rules, active) {
 }
 
 // models (standalone, optional): 3D model factories from src/local/models.js — pawn(color),
-// aptLevel(k, color), aptY(k). Without them the built-in shapes are used. skyline (standalone):
+// aptLevel(k, color, square), aptY(k). Without them the built-in shapes are used. skyline (standalone):
 // false skips the plaza's box towers (src/local/city-skyline.js builds them from the BuildSnap kit).
 export function createRenderer(stage, { seats, networks = true, models = null, skyline: ownSkyline = true }) {
   const colors = seats.map((s) => s.color);
@@ -443,7 +443,7 @@ export function createRenderer(stage, { seats, networks = true, models = null, s
     const grows = [];
     while (t.levels.length < n) {
       const k = t.levels.length;
-      const custom = models?.aptLevel?.(k, color);
+      const custom = models?.aptLevel?.(k, color, i); // i: the tower's own look (standalone)
       if (custom) { // standalone: apartment modules stacked floor by floor
         custom.position.y = models.aptY(k);
         custom.rotation.y = towerTurn(i);
