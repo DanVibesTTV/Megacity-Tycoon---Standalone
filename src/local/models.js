@@ -212,7 +212,9 @@ function createLibrary(gltf) {
       const { obj } = tinted(trainSrc, color, GLOW.train, { baseTint: 1 }); // silver body, the stripe along the top glows
       obj.position.set(0, 0, 0);
       obj.rotation.y = Math.PI; // the model's nose points −Z (fan at +Z): turn it so the fan trails
-      return wrap(obj);
+      const g = wrap(obj);
+      g.add(highBeams(color));
+      return g;
     }
     if (type === 'cyber') {
       const { obj } = tinted(droneSrc, color, GLOW.drone, { skinned: true, baseTint: 0.55 }); // the whole drone takes the colour
@@ -231,6 +233,46 @@ function createLibrary(gltf) {
     return null;
   }
   const wrap = (obj) => { const g = new THREE.Group(); g.add(obj); return g; };
+
+  // Train high beams in the player's colour: two bright lamps on the nose and a soft cone of light
+  // reaching ahead (additive, fading out; no real light source, so no extra lighting cost).
+  const beamFade = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = 1; cv.height = 64;
+    const g = cv.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 64); // canvas top = cone apex (at the lamp)
+    grad.addColorStop(0, '#fff');
+    grad.addColorStop(0.35, '#777');
+    grad.addColorStop(1, '#000');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 1, 64);
+    return new THREE.CanvasTexture(cv);
+  })();
+  const NOSE = { z: 0.5, y: 0.008, x: 0.033 }; // lamp spots on the Aérotrain's nose (board units, nose to +Z)
+  const BEAM_LEN = 0.75;
+  const beamGeo = new THREE.ConeGeometry(0.11, BEAM_LEN, 20, 1, true)
+    .translate(0, -BEAM_LEN / 2, 0)     // apex at the origin, opening down −Y …
+    .rotateX(-Math.PI / 2);             // … now opening forward along +Z
+  const lampGeo = new THREE.SphereGeometry(0.012, 10, 8);
+  function highBeams(color) {
+    const g = new THREE.Group();
+    g.name = 'highBeams';
+    const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.45) });
+    const cone = new THREE.MeshBasicMaterial({
+      color, alphaMap: beamFade, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    });
+    for (const sx of [-1, 1]) {
+      const l = new THREE.Mesh(lampGeo, lamp);
+      l.position.set(sx * NOSE.x, NOSE.y, NOSE.z);
+      const b = new THREE.Mesh(beamGeo, cone);
+      b.position.copy(l.position);
+      b.rotation.y = sx * 0.06; // splayed a little
+      b.renderOrder = 2;
+      g.add(l, b);
+    }
+    return g;
+  }
 
   // ── monorail track ──
   // segments: { line: [a, b] } straight runs (world points, y ignored) and
