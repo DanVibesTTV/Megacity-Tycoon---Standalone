@@ -10,7 +10,7 @@ from `src/local/credits.js`; keep the two in step. The original licence files ar
 | Cybernetics drones (`drone.glb`) | [Animated Drone](https://sketchfab.com/3d-models/animated-drone-d47d61f8a78d4cce9f985ad7ade3e403) | [hartwelkisaka](https://sketchfab.com/hartwelkisaka) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Transit monorail and track (`aerotrain.glb`) | [Aérotrain Jean Bertin I80 250](https://sketchfab.com/3d-models/aerotrain-jean-bertin-i80-250-06925d234ed3412ab5b51daef9582650) | [Ralph's Workshop](https://sketchfab.com/RalphEdenbag) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Apartments (`apartments.glb`) | [Cyberpunk 2077 Inspired Building modular [PBR]](https://sketchfab.com/3d-models/cyberpunk-2077-inspired-building-modular-pbr-998a737aef0f417cb328df08ecc83bd1) | [abhayexe](https://sketchfab.com/abhayexe) | [Sketchfab Standard](https://sketchfab.com/licenses) |
-| Plaza skyline (`buildsnap.glb`) | [Buildsnap - Procedural Buildings](https://superhivemarket.com/products/buildsnap) (to confirm: supplied as BuildSnap.glb without a licence file) | to confirm | to confirm |
+| Plaza skyline (`buildsnap.glb`) | [Buildsnap - Procedural Buildings](https://superhivemarket.com/products/buildsnap) | Buildsnap (Superhive) | Superhive Royalty Free License (bought; may be used in the game, but the kit itself may not be resold, redistributed or repackaged) |
 
 CC BY 4.0 asks for the title, author, source, licence and a note of changes. Changes made by
 `tools/models/build-models.mjs`: scaled to board units, textures resized and stored as WebP,
