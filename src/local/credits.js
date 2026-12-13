@@ -67,10 +67,10 @@ export const MODEL_CREDITS = [
     changes: 'Buildings taken out of the scene and placed on plaza lots, scaled down, textures resized and compressed, mesh simplified, darkened for night, lit windows recoloured in the player colours.',
   },
   {
-    // The download came without a licence file: CC BY per Daniel (2026-12-13). Title and link to confirm.
+    // The source download came without a licence file: CC BY and this link per Daniel (2026-12-13).
     use: 'Plaza megastructure',
-    title: 'Futuristic city megastructure',
-    source: 'https://sketchfab.com/mortalityrexotable',
+    title: 'Futuristic City',
+    source: 'https://sketchfab.com/3d-models/futuristic-city-6fdf07c39ac945b2a3835932e72c5234',
     author: 'golukumar', authorUrl: 'https://sketchfab.com/mortalityrexotable',
     license: CC_BY,
     changes: 'Scaled down, textures resized and compressed, mesh simplified, darkened for night, lit windows recoloured in the player colours.',

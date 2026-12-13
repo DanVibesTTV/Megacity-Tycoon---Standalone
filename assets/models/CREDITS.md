@@ -12,7 +12,7 @@ from `src/local/credits.js`; keep the two in step. The original licence files ar
 | Apartments (`apartments.glb`) | [Cyberpunk 2077 Inspired Building modular [PBR]](https://sketchfab.com/3d-models/cyberpunk-2077-inspired-building-modular-pbr-998a737aef0f417cb328df08ecc83bd1) | [abhayexe](https://sketchfab.com/abhayexe) | [Sketchfab Standard](https://sketchfab.com/licenses) |
 | Plaza skyline (`buildsnap.glb`) | [Buildsnap - Procedural Buildings](https://superhivemarket.com/products/buildsnap) | Buildsnap (Superhive) | Superhive Royalty Free License (bought; may be used in the game, but the kit itself may not be resold, redistributed or repackaged) |
 | Plaza city landmarks (`city.glb`) | [Futuristic City](https://sketchfab.com/3d-models/futuristic-city-688a186605d4456c998544b7fe536081) | [golukumar](https://sketchfab.com/mortalityrexotable) | [Sketchfab Standard](https://sketchfab.com/licenses) (per its licence file) |
-| Plaza megastructure (`city-mega.glb`) | Futuristic city megastructure (title and link to confirm; no licence file in the download) | [golukumar](https://sketchfab.com/mortalityrexotable) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Plaza megastructure (`city-mega.glb`) | [Futuristic City](https://sketchfab.com/3d-models/futuristic-city-6fdf07c39ac945b2a3835932e72c5234) (source download, no licence file; CC BY per the uploader's page) | [golukumar](https://sketchfab.com/mortalityrexotable) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 CC BY 4.0 asks for the title, author, source, licence and a note of changes. Changes made by
 `tools/models/build-models.mjs`: scaled to board units, textures resized and stored as WebP,
