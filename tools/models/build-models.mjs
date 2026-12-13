@@ -1,0 +1,449 @@
+// Builds the game's 3D models (assets/models/*.glb) from the downloaded asset pack.
+//
+//   npm run models -- "path/to/Megacity Tycoon 3D-assets"
+//
+// The pack itself (≈ 500 MB of 4K textures) is not in the repo. This script turns each model
+// into a small, game-ready glTF binary:
+//   - textures resized (512–1024 px) and stored as WebP
+//   - meshes simplified and welded; unused data pruned
+//   - scaled to board units, standing on y = 0, facing +Z, centred on x/z
+//   - parts the game recolours per player merged into one material named PLAYER_GLOW
+//     (emissive white; the game sets its emissive colour), emissive masks made greyscale
+//   - split into the named parts the game assembles (apartment modules, monorail track pieces)
+// Plain glTF 2.0 + EXT_texture_webp only, no Draco/Meshopt, so another engine (Godot) can import
+// the same files. Credits and licences: assets/models/CREDITS.md (also shown in game).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
+import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh } from '@gltf-transform/functions';
+import * as THREE from '../../vendor/three/three.module.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const OUT = path.resolve(here, '../../assets/models');
+const SRC = process.argv[2];
+if (!SRC || !fs.existsSync(SRC)) {
+  console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
+  process.exit(1);
+}
+fs.mkdirSync(OUT, { recursive: true });
+fs.mkdirSync(path.join(OUT, 'licenses'), { recursive: true });
+
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+await MeshoptSimplifier.ready;
+
+// ── helpers ──
+
+const M4 = (arr) => new THREE.Matrix4().fromArray(arr);
+const worldOf = (node) => M4(node.getWorldMatrix());
+
+// Every node under the scene, parents first.
+function walk(scene) {
+  const out = [];
+  const visit = (n) => { out.push(n); n.listChildren().forEach(visit); };
+  scene.listChildren().forEach(visit);
+  return out;
+}
+const ancestors = (node) => {
+  const out = [];
+  for (let p = node.getParentNode(); p; p = p.getParentNode()) out.push(p);
+  return out;
+};
+
+// Puts all of the scene's roots under one new node carrying `matrix`.
+function wrap(doc, name, matrix) {
+  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
+  const root = doc.createNode(name);
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  matrix.decompose(p, q, s);
+  root.setTranslation(p.toArray()).setRotation(q.toArray()).setScale(s.toArray());
+  for (const n of scene.listChildren()) { scene.removeChild(n); root.addChild(n); }
+  scene.addChild(root);
+  return root;
+}
+
+// Bakes every node's world transform into its vertex data (static models only), so nodes can be
+// regrouped freely afterwards. Shared meshes are cloned per node first. (clearNodeTransform()
+// isn't used: it composes the child's matrix on the wrong side.)
+function bakeTransforms(doc) {
+  const scene = doc.getRoot().listScenes()[0];
+  const seen = new Set();
+  const nodes = walk(scene);
+  for (const n of nodes) {
+    const mesh = n.getMesh();
+    if (mesh) {
+      if (seen.has(mesh)) n.setMesh(deepCloneMesh(doc, mesh));
+      seen.add(n.getMesh());
+    }
+  }
+  const worlds = nodes.map((n) => n.getWorldMatrix());
+  nodes.forEach((n, k) => { if (n.getMesh()) transformMesh(n.getMesh(), worlds[k]); });
+  for (const n of nodes) n.setMatrix(IDENTITY);
+}
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+function deepCloneMesh(doc, mesh) {
+  const m = doc.createMesh(mesh.getName());
+  for (const prim of mesh.listPrimitives()) {
+    const p = doc.createPrimitive().setMode(prim.getMode()).setMaterial(prim.getMaterial());
+    for (const sem of prim.listSemantics()) p.setAttribute(sem, prim.getAttribute(sem).clone());
+    if (prim.getIndices()) p.setIndices(prim.getIndices().clone());
+    m.addPrimitive(p);
+  }
+  return m;
+}
+
+// Static model → named groups at the scene root: groups = { name: (meshNode) => boolean }.
+// Mesh nodes that match no group are dropped.
+function regroup(doc, groups) {
+  const scene = doc.getRoot().listScenes()[0];
+  const meshNodes = walk(scene).filter((n) => n.getMesh());
+  const out = {};
+  for (const name of Object.keys(groups)) out[name] = doc.createNode(name);
+  for (const n of meshNodes) {
+    const name = Object.keys(groups).find((g) => groups[g](n));
+    n.getParentNode()?.removeChild(n);
+    if (name) out[name].addChild(n);
+  }
+  for (const n of scene.listChildren()) scene.removeChild(n);
+  for (const g of Object.values(out)) scene.addChild(g);
+  return out;
+}
+
+function boundsOf(nodes) {
+  const box = new THREE.Box3();
+  for (const n of nodes) {
+    const b = getBounds(n);
+    if (Number.isFinite(b.min[0])) box.union(new THREE.Box3(new THREE.Vector3(...b.min), new THREE.Vector3(...b.max)));
+  }
+  return box;
+}
+
+// Moves a group's geometry by (dx, dy, dz) (after bakeTransforms).
+function shift(node, dx, dy, dz) {
+  const m = new THREE.Matrix4().makeTranslation(dx, dy, dz).toArray();
+  node.traverse((n) => { if (n.getMesh()) transformMesh(n.getMesh(), m); });
+}
+
+// The materials named in `names` become one material PLAYER_GLOW: base colour kept from the
+// first one, emissive white (the game tints it), alpha mode kept.
+function playerGlow(doc, names, { emissiveTexture = false, strength = 1 } = {}) {
+  const mats = doc.getRoot().listMaterials().filter((m) => names.includes(m.getName()));
+  if (!mats.length) throw new Error(`no materials ${names}`);
+  const glow = mats[0];
+  glow.setName('PLAYER_GLOW').setEmissiveFactor([1, 1, 1]);
+  if (!emissiveTexture) glow.setEmissiveTexture(null);
+  glow.setExtension('KHR_materials_emissive_strength', null);
+  glow.setExtras({ playerGlow: true, strength });
+  for (const m of mats.slice(1)) {
+    for (const prim of doc.getRoot().listMeshes().flatMap((x) => x.listPrimitives())) if (prim.getMaterial() === m) prim.setMaterial(glow);
+    m.dispose();
+  }
+  return glow;
+}
+
+// Materials whose base colour the game shifts towards the player colour (no glow).
+function playerTint(doc, names) {
+  for (const m of doc.getRoot().listMaterials()) if (names.includes(m.getName())) m.setExtras({ ...m.getExtras(), playerTint: true });
+}
+
+// Emissive textures as greyscale, so tinting them with a player colour gives that colour.
+async function greyEmissive(doc) {
+  const done = new Set();
+  for (const m of doc.getRoot().listMaterials()) {
+    const t = m.getEmissiveTexture();
+    if (!t || done.has(t)) continue;
+    done.add(t);
+    t.setImage(new Uint8Array(await sharp(Buffer.from(t.getImage())).greyscale().normalise().png().toBuffer())).setMimeType('image/png');
+  }
+}
+
+// An emissive mask from the base colour: light, unsaturated pixels (painted trim) glow.
+async function maskFromBase(doc, mat, test) {
+  const tex = mat.getBaseColorTexture();
+  const { data, info } = await sharp(Buffer.from(tex.getImage())).resize(512, 512).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const out = Buffer.alloc(info.width * info.height);
+  for (let i = 0; i < out.length; i++) out[i] = test(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]) ? 255 : 0;
+  const png = await sharp(out, { raw: { width: info.width, height: info.height, channels: 1 } }).blur(0.6).png().toBuffer();
+  const mask = doc.createTexture('PLAYER_GLOW_mask').setImage(new Uint8Array(png)).setMimeType('image/png');
+  mat.setEmissiveTexture(mask).setEmissiveFactor([1, 1, 1]).setName('PLAYER_GLOW').setExtras({ playerGlow: true, masked: true });
+}
+
+async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinMeshes = false, heavy = Infinity } = {}) {
+  // Very dense parts are often flat-shaded (a vertex per face corner), which the simplifier
+  // can't reduce: drop their normals so they weld, and recompute them afterwards.
+  const dense = new Set();
+  for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
+    const tris = (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION').getCount()) / 3;
+    if (tris > heavy && !prim.getAttribute('JOINTS_0')) { prim.setAttribute('NORMAL', null); dense.add(prim); }
+  }
+  const steps = [dedup(), prune(), resample(), weld()];
+  if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error }));
+  // What the simplifier still couldn't reduce (texture seams everywhere): cluster it.
+  if (dense.size) steps.push(() => {
+    for (const prim of dense) {
+      const idx = prim.getIndices();
+      if (!idx || idx.getCount() / 3 <= heavy) continue;
+      const [out] = MeshoptSimplifier.simplifySloppy(new Uint32Array(idx.getArray()), new Float32Array(prim.getAttribute('POSITION').getArray()), 3, null, Math.floor(heavy / 2) * 3, 0.01);
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(out).setBuffer(idx.getBuffer()));
+      compactPrimitive(prim);
+    }
+  });
+  if (dense.size) steps.push(normals({ overwrite: false }), weld());
+  if (joinMeshes) steps.push(join({ keepNamed: false }));
+  steps.push(prune(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }));
+  await doc.transform(...steps);
+  doc.createExtension(EXTTextureWebP).setRequired(true);
+  // Unused texture coordinate sets, and tangents (normal maps work without them in three.js and Godot)
+  for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
+    for (const sem of ['TEXCOORD_1', 'TEXCOORD_2', 'TEXCOORD_3', 'TANGENT']) if (prim.getAttribute(sem)) prim.setAttribute(sem, null);
+  }
+  await doc.transform(prune());
+  const bytes = await io.writeBinary(doc);
+  fs.writeFileSync(path.join(OUT, file), bytes);
+  console.log(`${file}: ${(bytes.length / 1024 / 1024).toFixed(2)} MB`);
+}
+
+function copyLicense(folder, as) {
+  fs.copyFileSync(path.join(SRC, folder, 'license.txt'), path.join(OUT, 'licenses', `${as}.txt`));
+}
+
+// Disposing an Animation leaves its samplers (and their keyframe data) behind: drop them too.
+function dropAnimation(a) {
+  for (const c of a.listChannels()) c.dispose();
+  for (const sm of a.listSamplers()) { sm.getInput()?.dispose(); sm.getOutput()?.dispose(); sm.dispose(); }
+  a.dispose();
+}
+
+const rotY = (deg) => new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(deg));
+
+// Static model: bake, orient, scale so `dim` of the bounding box is `size`, stand on y = 0.
+function normaliseStatic(doc, { turn = 0, dim = 'z', size }) {
+  const scene = doc.getRoot().listScenes()[0];
+  wrap(doc, 'tmp', rotY(turn));
+  bakeTransforms(doc);
+  const box = boundsOf(scene.listChildren());
+  const s = size / box.getSize(new THREE.Vector3())[dim];
+  const c = box.getCenter(new THREE.Vector3());
+  const m = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
+  wrap(doc, 'tmp2', m);
+  bakeTransforms(doc);
+  return s;
+}
+
+// ── 1. Pawn: BOT BLAST R-325 (rigged) ──
+// Lights recoloured per player (emissive textures in grey), an idle clip ('idle', from the
+// model) and a walk cycle ('walk', generated here on the leg, arm and spine bones).
+async function buildPawn() {
+  const folder = 'free_character_bot_blast_r-325_by_oscar_creativo';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  await greyEmissive(doc);
+  for (const m of doc.getRoot().listMaterials()) {
+    m.setExtension('KHR_materials_emissive_strength', null);
+    if (m.getEmissiveTexture()) m.setEmissiveFactor([1, 1, 1]).setExtras({ playerGlow: true, masked: true });
+  }
+  const scene = doc.getRoot().listScenes()[0];
+  const byName = (re) => walk(scene).find((n) => re.test(n.getName()));
+  const posOf = (n) => new THREE.Vector3().setFromMatrixPosition(worldOf(n));
+  // Facing: the character's left is +x when it faces +z.
+  const left = posOf(byName(/L_Thigh/)).sub(posOf(byName(/R_Thigh/))).setY(0).normalize();
+  const up = new THREE.Vector3(0, 1, 0);
+  const fwd = new THREE.Vector3().crossVectors(left, up).normalize();
+  const turn = Math.atan2(fwd.x, fwd.z); // angle of fwd from +z
+  const idle = doc.getRoot().listAnimations()[0];
+  idle?.setName('idle');
+
+  // Walk cycle: rotations about the character's left axis, added to each bone's rest pose.
+  const T = 0.8, N = 24;
+  const deg = THREE.MathUtils.degToRad;
+  const times = Array.from({ length: N + 1 }, (_, k) => (k / N) * T);
+  const swing = (ph) => Math.sin(ph);
+  const bones = {
+    L_Thigh: (ph) => -deg(32) * swing(ph),
+    R_Thigh: (ph) => deg(32) * swing(ph),
+    L_Calf: (ph) => deg(8 + 55 * Math.max(0, Math.cos(ph)) ** 1.5),
+    R_Calf: (ph) => deg(8 + 55 * Math.max(0, Math.cos(ph + Math.PI)) ** 1.5),
+    L_Foot: (ph) => -deg(12 * Math.max(0, Math.cos(ph))),
+    R_Foot: (ph) => -deg(12 * Math.max(0, Math.cos(ph + Math.PI))),
+    L_Upperarm: (ph) => deg(24) * swing(ph),
+    R_Upperarm: (ph) => -deg(24) * swing(ph),
+    L_Forearm: (ph) => -deg(22 + 10 * Math.max(0, -Math.sin(ph))),
+    R_Forearm: (ph) => -deg(22 + 10 * Math.max(0, Math.sin(ph))),
+    Spine01: () => deg(6),
+  };
+  const anim = doc.createAnimation('walk');
+  const buffer = doc.getRoot().listBuffers()[0];
+  const input = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(times)).setBuffer(buffer);
+  for (const [key, fn] of Object.entries(bones)) {
+    const bone = byName(new RegExp(`CC_Base_${key}_`));
+    if (!bone) throw new Error(`no bone ${key}`);
+    const wq = new THREE.Quaternion();
+    worldOf(bone).decompose(new THREE.Vector3(), wq, new THREE.Vector3());
+    const axis = left.clone().applyQuaternion(wq.clone().invert()).normalize();
+    const rest = new THREE.Quaternion(...bone.getRotation());
+    const out = [];
+    for (const t of times) {
+      const q = rest.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, fn((t / T) * Math.PI * 2)));
+      out.push(q.x, q.y, q.z, q.w);
+    }
+    const output = doc.createAccessor().setType('VEC4').setArray(new Float32Array(out)).setBuffer(buffer);
+    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+    anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(bone).setTargetPath('rotation').setSampler(sampler));
+  }
+
+  // Scale: 1.3 board units tall, feet on y = 0, facing +Z.
+  const box = boundsOf(scene.listChildren());
+  const height = box.max.y - box.min.y;
+  const s = 1.3 / height;
+  const c = box.getCenter(new THREE.Vector3());
+  const m = new THREE.Matrix4().makeRotationY(-turn).multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
+  const root = wrap(doc, 'Pawn', m);
+  root.setExtras({ credit: 'bot-blast' });
+  await finish(doc, 'pawn-bot.glb', { size: 512, ratio: 0.2, error: 0.004 });
+  copyLicense(folder, 'bot-blast-r-325');
+}
+
+// ── 2. Cargo truck (food lane) ──
+async function buildTruck() {
+  const folder = 'cyberpunk_cargo_truck';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  // light strips and yellow trims glow in the player colour; the red tail lights stay red
+  playerGlow(doc, ['Revelion-D00-WhiteLight', 'Material.004'], { strength: 1.4 });
+  playerTint(doc, ['Material.006']); // the cargo bag
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  normaliseStatic(doc, { turn: 90, dim: 'z', size: 0.62 }); // the cab faces -X in the source
+  const scene = doc.getRoot().listScenes()[0];
+  regroup(doc, { Truck: () => true }).Truck.setExtras({ credit: 'cargo-truck' });
+  void scene;
+  await finish(doc, 'cargo-truck.glb', { size: 512, ratio: 0.1, error: 0.02, heavy: 4000, joinMeshes: true });
+  copyLicense(folder, 'cyberpunk-cargo-truck');
+}
+
+// ── 3. Animated drone (cybernetics lane) ──
+async function buildDrone() {
+  const folder = 'animated_drone';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) if (a.getName() !== 'hover') dropAnimation(a);
+  // one material in the end (dedup); its light grey arms glow in the player colour
+  await doc.transform(dedup());
+  const mats = doc.getRoot().listMaterials();
+  const mat = mats[0];
+  for (const m of mats.slice(1)) for (const p of doc.getRoot().listMeshes().flatMap((x) => x.listPrimitives())) if (p.getMaterial() === m) p.setMaterial(mat);
+  await maskFromBase(doc, mat, (r, g, b) => Math.min(r, g, b) > 170 && Math.max(r, g, b) - Math.min(r, g, b) < 25);
+  const scene = doc.getRoot().listScenes()[0];
+  const box = boundsOf(scene.listChildren());
+  const s = 0.4 / Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+  const c = box.getCenter(new THREE.Vector3());
+  const root = wrap(doc, 'Drone', new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)));
+  root.setExtras({ credit: 'drone' });
+  await finish(doc, 'drone.glb', { size: 512, ratio: 0.2, error: 0.02 });
+  copyLicense(folder, 'animated-drone');
+}
+
+// ── 4. Aérotrain + its track (transit lane) ──
+// One file, three parts sharing one frame: y = 0 is the top of the beam, x = 0 its centre line,
+// z = 0 the middle of the beam piece. Train faces +Z. Extras give the beam piece's length.
+async function buildAerotrain() {
+  const folder = 'aerotrain_jean_bertin_i80_250';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a); // a 4 s wiper wave
+  playerGlow(doc, ['material'], { strength: 1.2 }); // the red stripe
+  playerTint(doc, ['Defautl', 'Metal']); // the silver body (only the train copies are tinted; the track keeps its metal)
+  const glowTrack = doc.getRoot().listMaterials().find((m) => m.getName() === 'lIGHT');
+  glowTrack.setName('TRACK_LIGHT').setEmissiveFactor([1, 1, 1]).setExtras({ trackLight: true });
+  // The skinned wiper arm is left out (static model).
+  for (const sk of doc.getRoot().listSkins()) sk.dispose();
+  const S = 0.24; // beam 0.56 wide → 0.135
+  const scene = doc.getRoot().listScenes()[0];
+  const top = walk(scene).find((n) => /^Cube\.002/.test(n.getName()));
+  const isIn = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
+  wrap(doc, 'tmp', new THREE.Matrix4().makeRotationY(Math.PI)); // the nose points -Z in the source
+  bakeTransforms(doc);
+  const g = regroup(doc, {
+    TrackBeam: isIn(/^Cube\.002_/),
+    TrackPillar: isIn(/^Support Pilier/),
+    Train: (n) => !isIn(/Armature/)(n),
+  });
+  void top;
+  const beam = boundsOf([g.TrackBeam]);
+  const dx = -(beam.min.x + beam.max.x) / 2, dy = -beam.max.y, dz = -(beam.min.z + beam.max.z) / 2;
+  const m = new THREE.Matrix4().makeScale(S, S, S).multiply(new THREE.Matrix4().makeTranslation(dx, dy, dz));
+  for (const n of Object.values(g)) n.traverse((x) => { if (x.getMesh()) transformMesh(x.getMesh(), m.toArray()); });
+  // the train: centred on its own length
+  const tb = boundsOf([g.Train]);
+  shift(g.Train, 0, 0, -(tb.min.z + tb.max.z) / 2);
+  const len = beam.max.z - beam.min.z;
+  g.TrackBeam.setExtras({ length: +(len * S).toFixed(4), width: +((beam.max.x - beam.min.x) * S).toFixed(4) });
+  const pb = boundsOf([g.TrackPillar]);
+  g.TrackPillar.setExtras({ depth: +(-pb.min.y).toFixed(4) });
+  g.Train.setExtras({ credit: 'aerotrain', length: +((tb.max.z - tb.min.z) * S).toFixed(4) });
+  await finish(doc, 'aerotrain.glb', { size: 512, ratio: 0.1, error: 0.02, heavy: 4000, joinMeshes: true });
+  copyLicense(folder, 'aerotrain-i80-250');
+}
+
+// ── 5. Modular building → apartment modules ──
+// AptBase (ground floor with the scaffold and billboard), AptMid (a window floor) and AptTop (the
+// roof floor). Each module stands on its own y = 0; extras.stack is the height the next module
+// sits at. Tier 1 = base, 2 = base + mid, 3 = base + 2 × mid, 4 = base + 2 × mid + top.
+async function buildApartments() {
+  const folder = 'cyberpunk_2077_inspired_building_modular_pbr';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  playerGlow(doc, ['Material.012', 'Material.013'], { strength: 1.6 }); // the NO ENTRY tapes
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  const scene = doc.getRoot().listScenes()[0];
+  const box0 = boundsOf(scene.listChildren());
+  const S = 0.58 / Math.max(box0.max.x - box0.min.x, box0.max.z - box0.min.z);
+  const c0 = box0.getCenter(new THREE.Vector3());
+  wrap(doc, 'tmp', new THREE.Matrix4().makeScale(S, S, S).multiply(new THREE.Matrix4().makeTranslation(-c0.x, -box0.min.y, -c0.z)));
+  bakeTransforms(doc);
+  const isIn = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
+  // Source heights (model units): ground floor to 2.83, tape of the window floor at 2.49, the roof
+  // floor's tape at 6.16, roof at 10.11.
+  const y = (v) => (v - box0.min.y) * S;
+  const g = regroup(doc, {
+    AptBase: isIn(/^(Cube\.013|Plane\.00[13679]_|Plane\.003_)/),
+    AptMid: isIn(/^(Cube\.00[27]_|Cube\.001_|Cube\.005_|Text_8|Text\.001_)/),
+    AptTop: isIn(/^(Cube\.003_|Cube\.004_|Cube\.00[68]_|Cube_11|Text\.002_|Plane_12|Plane\.00[245]_)/),
+  });
+  // Cube.013 holds the base slab and orange trims up the window floor: split it at the cut.
+  splitByHeight(doc, g.AptBase, g.AptMid, y(2.86));
+  shift(g.AptMid, 0, -y(2.49), 0);
+  shift(g.AptTop, 0, -y(6.16), 0);
+  g.AptBase.setExtras({ stack: +y(2.49).toFixed(4), credit: 'building' });
+  g.AptMid.setExtras({ stack: +(y(6.16) - y(2.49)).toFixed(4) });
+  g.AptTop.setExtras({ stack: +(y(10.11) - y(6.16)).toFixed(4) });
+  await finish(doc, 'apartments.glb', { size: 1024, ratio: 0.6, error: 0.002, joinMeshes: true });
+  copyLicense(folder, 'cyberpunk-building-modular');
+}
+
+// Triangles of `from`'s meshes whose centre is above `cut` move to a new node under `to`.
+function splitByHeight(doc, from, to, cut) {
+  from.traverse((n) => {
+    const mesh = n.getMesh();
+    if (!mesh) return;
+    const upper = doc.createMesh(`${mesh.getName()}_upper`);
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION').getArray();
+      const idx = prim.getIndices()?.getArray() ?? Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
+      const lo = [], hi = [];
+      for (let t = 0; t < idx.length; t += 3) {
+        const cy = (pos[idx[t] * 3 + 1] + pos[idx[t + 1] * 3 + 1] + pos[idx[t + 2] * 3 + 1]) / 3;
+        (cy > cut ? hi : lo).push(idx[t], idx[t + 1], idx[t + 2]);
+      }
+      if (!hi.length) continue;
+      const p2 = prim.clone();
+      p2.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(hi)).setBuffer(prim.getAttribute('POSITION').getBuffer()));
+      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(lo)).setBuffer(prim.getAttribute('POSITION').getBuffer()));
+      upper.addPrimitive(p2);
+    }
+    if (upper.listPrimitives().length) to.addChild(doc.createNode(upper.getName()).setMesh(upper));
+  });
+}
+
+const only = process.argv[3]?.split(',');
+const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments };
+for (const [name, job] of Object.entries(jobs)) if (!only || only.includes(name)) await job();

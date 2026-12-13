@@ -17,6 +17,8 @@ import { Sfx } from '../../renderer/audio.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
+import { loadModels } from './models.js';
+import { openCredits } from './credits.js';
 import { history, openHistory } from './history-view.js';
 import { simulateRest, hideSimulation } from './simulate-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
@@ -93,7 +95,7 @@ function renderMenu() {
           ${isDesktopApp() ? '<button class="quit" title="Quit to desktop">Quit game</button>' : ''}
           <button class="start primary">Start game</button>
         </div>
-        <p class="note">Players take turns at this screen. Click the board or the buttons on the right to play.</p>
+        <p class="note">Players take turns at this screen. Click the board or the buttons on the right to play.<button class="credits-btn" title="Who made the 3D models and other parts of the game">Credits</button></p>
       </section>
     </div>`;
 }
@@ -117,6 +119,7 @@ function wireMenu() {
     if (t.classList.contains('settings')) return openSettings();
     if (t.classList.contains('history-btn')) return openHistory({ onClose: renderMenu });
     if (t.classList.contains('feedback')) return openFeedback();
+    if (t.classList.contains('credits-btn')) return openCredits();
     if (t.classList.contains('quit')) return quitGame();
     if (t.dataset.mode) { setup.modeId = t.dataset.mode; saveSetup(); return renderMenu(); }
     if (t.dataset.bot != null && row) {
@@ -214,11 +217,15 @@ async function play(match) {
   const st = getStage();
   st.resize();
   const seats = match.players.map((p) => ({ id: p.seat, name: p.name, color: p.color }));
-  const view = createRenderer(st, { seats, networks: false });
+  // The 3D models (bots, apartments, vehicles); null → the built-in shapes.
+  const models = await loadModels(st);
+  if (token !== runToken) return;
+  models?.setAmbient(getSettings().boardFx, st);
+  const view = createRenderer(st, { seats, networks: false, models });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
-  current = { match, view, fx, nets: null, turnSeat: null, watch: false };
+  current = { match, view, fx, nets: null, models, turnSeat: null, watch: false };
   logLines = [];
   renderLog();
   renderPlayers();
@@ -229,7 +236,7 @@ async function play(match) {
   if (token !== runToken) return;
   // Property networks as roads, monorail, conduits and fiber (replaces the renderer's arcs),
   // added once the board has risen into place.
-  current.nets = createBoardNetworks(st, { colors: seats.map((p) => p.color) });
+  current.nets = createBoardNetworks(st, { colors: seats.map((p) => p.color), models });
   current.nets.setAnimated(getSettings().boardFx);
   current.nets.setSpeed(getSettings().trafficSpeed);
   current.nets.sync(match.game);
@@ -665,6 +672,7 @@ function applySound(s) {
 onSettingsChange((st) => applySound(st.settings));
 onSettingsChange((st) => {
   current?.nets?.setAnimated(st.settings.boardFx);
+  current?.models?.setAmbient(st.settings.boardFx);
   current?.nets?.setSpeed(st.settings.trafficSpeed);
   if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
 });

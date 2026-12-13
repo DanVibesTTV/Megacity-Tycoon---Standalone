@@ -1,0 +1,11 @@
+Model Information:
+* title:	Aérotrain Jean Bertin I80 250
+* source:	https://sketchfab.com/3d-models/aerotrain-jean-bertin-i80-250-06925d234ed3412ab5b51daef9582650
+* author:	Ralph's Workshop (https://sketchfab.com/RalphEdenbag)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Aérotrain Jean Bertin I80 250" (https://sketchfab.com/3d-models/aerotrain-jean-bertin-i80-250-06925d234ed3412ab5b51daef9582650) by Ralph's Workshop (https://sketchfab.com/RalphEdenbag) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

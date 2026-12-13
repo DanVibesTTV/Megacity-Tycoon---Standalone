@@ -280,6 +280,27 @@ function makePawn(color) {
   return g;
 }
 
+// Standalone: a pawn from a 3D model (src/local/models.js) in place of makePawn's figure. Same
+// userData as makePawn, plus `model` (walk cycle and facing, see walkPath()).
+function modelPawn(model, color) {
+  const g = new THREE.Group();
+  const body = model.body;
+  body.position.y = TOP;
+  const shadow = blobShadow(0.72);
+  shadow.position.y = TOP + 0.004;
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.62, 0.86, 40),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })
+  );
+  halo.rotation.x = -Math.PI / 2;
+  halo.position.y = TOP + 0.008;
+  halo.renderOrder = 2;
+  halo.visible = false;
+  g.add(shadow, halo, body);
+  g.userData = { body, shadow, halo, main: model.main, rim: model.accent, accent: model.accent, model };
+  return g;
+}
+
 // Canvas sprite with text (floating money, labels).
 function textSprite(text, color, { size = 0.9, font = 800 } = {}) {
   const cv = document.createElement('canvas');
@@ -355,7 +376,9 @@ function drawPanel(cv, state, rules, active) {
   }
 }
 
-export function createRenderer(stage, { seats, networks = true }) {
+// models (standalone, optional): 3D model factories from src/local/models.js — pawn(color),
+// aptLevel(k, color), aptY(k). Without them the built-in shapes are used.
+export function createRenderer(stage, { seats, networks = true, models = null }) {
   const colors = seats.map((s) => s.color);
   const root = new THREE.Group();
   const drones = [];
@@ -411,13 +434,27 @@ export function createRenderer(stage, { seats, networks = true }) {
   }
 
   const LEVEL_H = 0.3;
+  // Model apartments stand square to their side of the board.
+  const towerTurn = (i) => { const o = squareFrame(i).out; return Math.atan2(o[0], o[1]); };
   function setTower(i, n, color, animate = false) {
     const t = towerFor(i);
     while (t.levels.length > n) t.levels.pop().removeFromParent();
     const grows = [];
     while (t.levels.length < n) {
-      const level = new THREE.Group();
       const k = t.levels.length;
+      const custom = models?.aptLevel?.(k, color);
+      if (custom) { // standalone: apartment modules stacked floor by floor
+        custom.position.y = models.aptY(k);
+        custom.rotation.y = towerTurn(i);
+        t.group.add(custom);
+        t.levels.push(custom);
+        if (animate) {
+          custom.scale.y = 0.01;
+          grows.push(stage.animate(420, (q) => { custom.scale.y = Math.max(0.01, q); }, ease.outBack));
+        }
+        continue;
+      }
+      const level = new THREE.Group();
       const w = 0.62 - k * 0.07;
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, LEVEL_H * 0.82, w), new THREE.MeshStandardMaterial({ color: 0x17122a, roughness: 0.5, metalness: 0.3 }));
       body.position.y = LEVEL_H * 0.41;
@@ -432,7 +469,7 @@ export function createRenderer(stage, { seats, networks = true }) {
         grows.push(stage.animate(420, (q) => { level.scale.y = Math.max(0.01, q); }, ease.outBack));
       }
     }
-    for (const l of t.levels) l.children[1].material.emissive.set(color);
+    for (const l of t.levels) { if (l.userData.tint) l.userData.tint(color); else l.children[1].material.emissive.set(color); }
     return Promise.all(grows);
   }
 
@@ -602,6 +639,31 @@ export function createRenderer(stage, { seats, networks = true }) {
     }, ease.inOut);
   }
 
+  // Standalone model pawns walk from square to square instead of hopping (walk cycle, turning to
+  // face the way they go), then turn back towards the camera.
+  async function walkPath(d, squares, msPerSquare = 300) {
+    const m = d.userData.model;
+    const body = d.userData.body;
+    m.walking(true);
+    let last = performance.now();
+    const tick = () => { const now = performance.now(); m.tick(Math.min(now - last, 100) / 1000 * 2.2); last = now; };
+    const turnTo = (yaw, k) => { let dy = yaw - body.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); body.rotation.y += dy * k; };
+    for (const [n, sq] of squares.entries()) {
+      const from = d.position.clone();
+      const to = v3(squareFrame(sq).drone, 0);
+      const yaw = Math.atan2(to.x - from.x, to.z - from.z);
+      await stage.animate(msPerSquare, (k) => {
+        tick();
+        d.position.lerpVectors(from, to, k);
+        turnTo(yaw, 0.35);
+      }, ease.linear);
+      stage.sfx?.play('step', { pitch: 1 + n * 0.03 });
+    }
+    m.walking(false);
+    const yaw0 = body.rotation.y;
+    await stage.animate(260, (k) => { tick(); body.rotation.y = yaw0 + Math.atan2(Math.sin(-yaw0), Math.cos(-yaw0)) * k; }, ease.out);
+  }
+
   // The glitched player called heads or tails; the coin flies up spinning and lands on what the game rolled.
   async function flipCoin(e) {
     const call = e.call === 1 ? 'TAILS' : 'HEADS';
@@ -758,7 +820,7 @@ export function createRenderer(stage, { seats, networks = true }) {
       }, ease.out);
 
       game.state.players.forEach((_, g) => {
-        const d = makePawn(colors[g]);
+        const d = models?.pawn ? modelPawn(models.pawn(colors[g]), colors[g]) : makePawn(colors[g]);
         const jail = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.04, 6, 24), emissive('#f87171', 2));
         jail.rotation.x = Math.PI / 2;
         jail.position.y = TOP + 0.05;
@@ -799,6 +861,7 @@ export function createRenderer(stage, { seats, networks = true }) {
             if (!d) break;
             const long = e.path.length > 12; // teleport / transit jump: one long hop
             const steps = long ? [e.to] : e.path;
+            if (d.userData.model && !long) { await walkPath(d, steps); break; }
             for (const [n, sq] of steps.entries()) {
               await hop(d, v3(squareFrame(sq).drone, 0), long ? 650 : 140, long ? 2 : 0.3);
               stage.sfx?.play('step', { pitch: 1 + n * 0.03 });

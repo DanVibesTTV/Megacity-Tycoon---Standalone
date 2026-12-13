@@ -104,3 +104,13 @@ plays it out with `Match.simulate()` (`src/local/match.js`) and no animations. B
 standalone's own. It relies on `game.botChoice()` (and `timeoutChoice()`) answering every decision
 a bot or the city can face, and on `seatStatus`/`out` marking bankrupt seats. If upstream adds a
 decision kind, make sure bots can answer it (`tests/simulate-rest.test.mjs` plays whole games).
+
+## 3D models are standalone
+
+`games/megacity/renderer.js` takes an optional `models` (from `src/local/models.js`) in
+`createRenderer`. With it, pawns come from `modelPawn()` (the BOT BLAST model; same `userData` keys
+as `makePawn`, plus `model`), `move` events walk the pawn square by square (`walkPath()`) instead of
+hopping, and `setTower()` stacks the apartment modules (`aptLevel`, `aptY`, recoloured through
+`userData.tint`). Keep these hooks when porting renderer changes; without `models` the renderer
+behaves exactly like upstream. The models, their credits and how they are built:
+`assets/models/CREDITS.md`.
