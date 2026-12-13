@@ -377,8 +377,9 @@ function drawPanel(cv, state, rules, active) {
 }
 
 // models (standalone, optional): 3D model factories from src/local/models.js — pawn(color),
-// aptLevel(k, color), aptY(k). Without them the built-in shapes are used.
-export function createRenderer(stage, { seats, networks = true, models = null }) {
+// aptLevel(k, color), aptY(k). Without them the built-in shapes are used. skyline (standalone):
+// false skips the plaza's box towers (src/local/city-skyline.js builds them from the BuildSnap kit).
+export function createRenderer(stage, { seats, networks = true, models = null, skyline: ownSkyline = true }) {
   const colors = seats.map((s) => s.color);
   const root = new THREE.Group();
   const drones = [];
@@ -799,7 +800,8 @@ export function createRenderer(stage, { seats, networks = true, models = null })
       panel.position.set(0, TOP + 0.01, 3.5);
       root.add(panel);
 
-      skyline = buildSkyline();
+      // Standalone: skyline false → no box towers (src/local/city-skyline.js builds the plaza).
+      skyline = ownSkyline ? buildSkyline() : new THREE.Group();
       root.add(skyline);
 
       dice = [0, 1].map(() => new Die(stage, { size: 0.8, faceColor: '#3a3150', pipColor: NEON_A, onePipColor: NEON_B, glow: true }));

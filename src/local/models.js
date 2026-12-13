@@ -9,8 +9,10 @@
 //   const models = await loadModels(stage);   // null if the files can't be loaded (procedural fallback)
 //   models.pawn(color)        → { body, main, accent, walking(on), tick(dt) }
 //   models.vehicle(type, color) → Object3D (food: truck, cyber: drone, transit: train) | null
-//   models.track(points, y)   → Object3D: beam pieces along a closed polyline, on pillars
+//   models.track(segments, y) → Object3D: the monorail, straight beam pieces and bent corner pieces on pillars
 //   models.aptLevel(k, color) → Object3D for apartment k (0..3), with userData.height / tint(color)
+//   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
+//                               { cell, pieces: { role: [[{ geometry, material }], …] } }
 //   models.setAmbient(on)     → idle animations (pawns breathing, drone rotors) while board animations are on
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version); the renderer only gets
@@ -20,6 +22,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 
 const FILES = {
   pawn: 'pawn-bot.glb',
@@ -27,11 +30,12 @@ const FILES = {
   drone: 'drone.glb',
   aerotrain: 'aerotrain.glb',
   apartments: 'apartments.glb',
+  snap: 'buildsnap.glb',
 };
 const BASE = new URL('../../assets/models/', import.meta.url);
 
 // How strongly each kind of part glows in the player's colour.
-const GLOW = { pawn: 2.2, truck: 1.8, drone: 0.9, train: 2.2, apt: 0.9 };
+const GLOW = { pawn: 2.2, truck: 1.8, drone: 0.9, train: 1.6, apt: 0.9 };
 // How far tinted parts (the truck's cargo bag, the train's body) move to the player colour.
 const TINT = 0.5;
 
@@ -205,7 +209,7 @@ function createLibrary(gltf) {
       return wrap(obj);
     }
     if (type === 'transit') {
-      const { obj } = tinted(trainSrc, color, GLOW.train);
+      const { obj } = tinted(trainSrc, color, GLOW.train, { baseTint: 1 }); // silver body, the stripe along the top glows
       obj.position.set(0, 0, 0);
       return wrap(obj);
     }
@@ -227,53 +231,123 @@ function createLibrary(gltf) {
   }
   const wrap = (obj) => { const g = new THREE.Group(); g.add(obj); return g; };
 
-  // ── monorail track: beam pieces along a closed polyline (world points, y ignored), top at y ──
+  // ── monorail track ──
+  // segments: { line: [a, b] } straight runs (world points, y ignored) and
+  // { arc: { center, radius, from, to } } curves (angles in the x/z plane, counter-clockwise),
+  // all at track-top height y. Straight runs are tiled with the model's beam piece; each curve is
+  // the same piece bent round the arc. Pillars stand under every piece, down to y = 0.
   const beamLen = beamSrc?.userData.length ?? 1.2;
-  const pillarDepth = pillarSrc?.userData.depth ?? 0.36;
-  function track(points, y, { lightColor = '#86efac' } = {}) {
-    const group = new THREE.Group();
-    const pieces = [];
-    for (let k = 0; k < points.length; k++) {
-      const a = points[k], b = points[(k + 1) % points.length];
-      const d = new THREE.Vector3().subVectors(b, a).setY(0);
-      const len = d.length();
-      const n = Math.max(1, Math.round(len / beamLen));
-      // A little longer than the edge, so the pieces meet at the octagon's corners.
-      const piece = (len + 0.08) / n;
-      for (let i = 0; i < n; i++) {
-        const c = new THREE.Vector3().lerpVectors(a, b, (i + 0.5) / n).setY(y);
-        const m = new THREE.Matrix4().lookAt(c, c.clone().add(d), new THREE.Vector3(0, 1, 0));
-        // lookAt makes -Z point along d for cameras; for objects we want +Z → flip
-        const rot = new THREE.Quaternion().setFromRotationMatrix(m).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
-        pieces.push({ pos: c, rot, sz: (piece / beamLen) * 1.01 });
+  // Pillar: from its top (under the beam) down `pillarDepth`; stretched to reach y = 0, top kept.
+  const pillarBox = pillarSrc ? new THREE.Box3().setFromObject(pillarSrc) : null;
+  const pillarTop = pillarBox?.max.y ?? -0.07;
+  const pillarDepth = pillarBox ? pillarTop - pillarBox.min.y : 0.3;
+  const pillarStretch = (y, sz) => new THREE.Matrix4().makeTranslation(0, pillarTop, 0)
+    .multiply(new THREE.Matrix4().makeScale(1, (y + pillarTop) / pillarDepth, sz))
+    .multiply(new THREE.Matrix4().makeTranslation(0, -pillarTop, 0));
+  const UP = new THREE.Vector3(0, 1, 0);
+  // Model +Z along `dir` (x/z), at `pos`.
+  const facing = (pos, dir) => new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(dir.x, dir.z)), new THREE.Vector3(1, 1, 1));
+
+  // The beam's meshes, finely split along their length, so they can bend.
+  let beamParts = null;
+  function beamMeshes() {
+    if (beamParts) return beamParts;
+    beamSrc.updateMatrixWorld(true);
+    beamParts = [];
+    const fine = new TessellateModifier(beamLen / 16, 8);
+    beamSrc.traverse((o) => {
+      if (!o.isMesh) return;
+      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      beamParts.push({ geo, fine: fine.modify(geo), material: o.material });
+    });
+    return beamParts;
+  }
+
+  // A copy of the beam bent round a curve of `radius` over `span` radians, centred on the origin;
+  // the curve's middle is on +X and runs towards +Z (counter-clockwise seen from above).
+  function bentBeam(geo, radius, span) {
+    const g = geo.clone();
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    const v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const th = (v.z / beamLen) * span;
+      const rho = radius + v.x;
+      pos.setXYZ(i, rho * Math.cos(th), v.y, rho * Math.sin(th));
+      if (nor) {
+        n.fromBufferAttribute(nor, i);
+        // rotate the normal by the bend: local +Z (along) → tangent, local +X (out) → radial
+        nor.setXYZ(i, n.x * Math.cos(th) - n.z * Math.sin(th), n.y, n.x * Math.sin(th) + n.z * Math.cos(th));
       }
     }
-    // Pillars reach down to the board, wherever the track's top is.
-    const sy = y / pillarDepth;
-    const instanced = (src, scaleOf) => {
-      src.updateMatrixWorld(true);
-      src.traverse((o) => {
-        if (!o.isMesh) return;
-        let mat = o.material;
-        if (mat.name === 'TRACK_LIGHT' || mat.userData.trackLight) {
-          mat = mat.clone();
-          mat.color.set('#1b2a22');
-          mat.emissive = new THREE.Color(lightColor);
-          mat.emissiveIntensity = 1.1;
+    pos.needsUpdate = true;
+    g.computeBoundingSphere();
+    return g;
+  }
+
+  function track(segments, y, { lightColor = '#86efac' } = {}) {
+    const group = new THREE.Group();
+    const straight = [];   // matrices for straight beam pieces (scaled along z)
+    const arcs = [];       // { radius, span, matrix } for bent pieces
+    const pillars = [];    // matrices
+    for (const s of segments) {
+      if (s.line) {
+        const [a, b] = s.line;
+        const d = new THREE.Vector3().subVectors(b, a).setY(0);
+        const len = d.length();
+        if (len < 1e-3) continue;
+        const n = Math.max(1, Math.round(len / beamLen));
+        const piece = len / n;
+        d.normalize();
+        for (let i = 0; i < n; i++) {
+          const c = new THREE.Vector3().lerpVectors(a, b, (i + 0.5) / n).setY(y);
+          straight.push(facing(c, d).multiply(new THREE.Matrix4().makeScale(1, 1, (piece / beamLen) * 1.004)));
+          pillars.push(facing(c, d).multiply(pillarStretch(y, piece / beamLen)));
         }
-        const im = new THREE.InstancedMesh(o.geometry, mat, pieces.length);
-        const local = o.matrixWorld.clone();
-        pieces.forEach((p, n) => {
-          const m = new THREE.Matrix4().compose(p.pos, p.rot, scaleOf(p)).multiply(local);
-          im.setMatrixAt(n, m);
-        });
-        im.instanceMatrix.needsUpdate = true;
-        im.computeBoundingSphere();
-        group.add(im);
-      });
+      } else if (s.arc) {
+        const { center, radius, from, to } = s.arc;
+        const span = to - from, mid = (from + to) / 2;
+        // rotate the +X-centred bent piece to the arc's middle angle (x/z angle → rotation about Y)
+        const m = new THREE.Matrix4().makeTranslation(center.x, y, center.z).multiply(new THREE.Matrix4().makeRotationY(-mid));
+        arcs.push({ radius, span, matrix: m });
+        const c = new THREE.Vector3(center.x + radius * Math.cos(mid), y, center.z + radius * Math.sin(mid));
+        const dir = new THREE.Vector3(-Math.sin(mid), 0, Math.cos(mid));
+        pillars.push(facing(c, dir).multiply(pillarStretch(y, 0.5)));
+      }
+    }
+    const lit = (mat) => {
+      if (!(mat.name === 'TRACK_LIGHT' || mat.userData.trackLight)) return mat;
+      const m = mat.clone();
+      m.color.set('#1b2a22');
+      m.emissive = new THREE.Color(lightColor);
+      m.emissiveIntensity = 1.1;
+      return m;
     };
-    if (beamSrc) instanced(beamSrc, (p) => new THREE.Vector3(1, 1, p.sz));
-    if (pillarSrc) instanced(pillarSrc, (p) => new THREE.Vector3(1, sy, p.sz));
+    const instanced = (geo, material, mats) => {
+      if (!mats.length) return;
+      const im = new THREE.InstancedMesh(geo, lit(material), mats.length);
+      mats.forEach((m, i) => im.setMatrixAt(i, m));
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+      group.add(im);
+    };
+    if (beamSrc) {
+      for (const p of beamMeshes()) {
+        instanced(p.geo, p.material, straight);
+        // all curves share radius and span here, so one bent copy serves every corner
+        const kinds = new Map();
+        for (const a of arcs) {
+          const key = `${a.radius.toFixed(3)}:${a.span.toFixed(4)}`;
+          if (!kinds.has(key)) kinds.set(key, { geo: bentBeam(p.fine, a.radius, a.span), mats: [] });
+          kinds.get(key).mats.push(a.matrix);
+        }
+        for (const k of kinds.values()) instanced(k.geo, p.material, k.mats);
+      }
+    }
+    if (pillarSrc) {
+      pillarSrc.updateMatrixWorld(true);
+      pillarSrc.traverse((o) => { if (o.isMesh) instanced(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material, pillars); });
+    }
     return group;
   }
 
@@ -294,8 +368,32 @@ function createLibrary(gltf) {
   // Height of apartment k's floor above the square.
   const aptY = (k) => aptHeights.slice(0, k).reduce((a, b) => a + b, 0);
 
+  // ── BuildSnap kit: each piece as its geometries (piece-local, board units) and materials ──
+  const snapKit = { cell: 0.24, pieces: {} };
+  for (const piece of gltf.snap.scene.children) {
+    const { role, cell } = piece.userData;
+    if (!role) continue;
+    snapKit.cell = cell ?? snapKit.cell;
+    piece.position.set(0, 0, 0);
+    piece.updateMatrixWorld(true);
+    const parts = [];
+    piece.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = [o.material].flat();
+      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      if (mats.length === 1) parts.push({ geometry: geo, material: mats[0] });
+      else for (const gr of geo.groups) {
+        const sub = geo.clone();
+        sub.setIndex(Array.from(geo.index.array.slice(gr.start, gr.start + gr.count)));
+        sub.clearGroups();
+        parts.push({ geometry: sub, material: mats[gr.materialIndex] });
+      }
+    });
+    (snapKit.pieces[role] ??= []).push(parts);
+  }
+
   return {
-    pawn, vehicle, track, aptLevel, aptY,
+    pawn, vehicle, track, aptLevel, aptY, snapKit,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;

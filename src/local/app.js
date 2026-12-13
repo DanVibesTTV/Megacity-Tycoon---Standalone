@@ -18,6 +18,7 @@ import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
 import { loadModels } from './models.js';
+import { createCitySkyline } from './city-skyline.js';
 import { openCredits } from './credits.js';
 import { history, openHistory } from './history-view.js';
 import { simulateRest, hideSimulation } from './simulate-view.js';
@@ -221,11 +222,11 @@ async function play(match) {
   const models = await loadModels(st);
   if (token !== runToken) return;
   models?.setAmbient(getSettings().boardFx, st);
-  const view = createRenderer(st, { seats, networks: false, models });
+  const view = createRenderer(st, { seats, networks: false, models, skyline: !models?.snapKit });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
-  current = { match, view, fx, nets: null, models, turnSeat: null, watch: false };
+  current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false };
   logLines = [];
   renderLog();
   renderPlayers();
@@ -240,6 +241,12 @@ async function play(match) {
   current.nets.setAnimated(getSettings().boardFx);
   current.nets.setSpeed(getSettings().trafficSpeed);
   current.nets.sync(match.game);
+  // The plaza skyline from the BuildSnap kit, growing with the city (models only).
+  if (models?.snapKit) {
+    current.sky = createCitySkyline(st, { kit: models.snapKit, colors: seats.map((p) => p.color) });
+    current.sky.setAnimated(getSettings().boardFx);
+    current.sky.sync(match.game);
+  }
   loop(token);
 }
 
@@ -299,6 +306,7 @@ async function loop(token) {
     presenting = false;
     if (token !== runToken) return;
     current.nets.sync(match.game);
+    current.sky?.sync(match.game);
     if (result.events.some((e) => e.type === 'round')) saves.put('auto', match.save());
   }
 }
@@ -334,6 +342,7 @@ async function runSimulation(token) {
   presenting = false;
   if (token !== runToken) return;
   current.nets.sync(match.game);
+  current.sky?.sync(match.game);
   renderPlayers();
   if (match.decision()) saves.put('auto', match.save());
 }
@@ -394,6 +403,7 @@ function quitView() {
   if (picker) picker = null;
   try { current?.fx.dispose(); } catch (err) { console.warn(err); }
   try { current?.nets?.dispose(); } catch (err) { console.warn(err); }
+  try { current?.sky?.dispose(); } catch (err) { console.warn(err); }
   try { current?.view.dispose(); } catch (err) { console.warn(err); }
   document.querySelectorAll('.mc-card').forEach((el) => el.remove());
   current = null;
@@ -672,6 +682,7 @@ function applySound(s) {
 onSettingsChange((st) => applySound(st.settings));
 onSettingsChange((st) => {
   current?.nets?.setAnimated(st.settings.boardFx);
+  current?.sky?.setAnimated(st.settings.boardFx);
   current?.models?.setAmbient(st.settings.boardFx);
   current?.nets?.setSpeed(st.settings.trafficSpeed);
   if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
