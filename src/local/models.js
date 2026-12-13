@@ -11,6 +11,8 @@
 //   models.vehicle(type, color) → Object3D (food: truck, cyber: drone, transit: train) | null
 //   models.track(segments, y) → Object3D: the monorail, straight beam pieces and bent corner pieces on pillars
 //   models.aptLevel(k, color) → Object3D for apartment k (0..3), with userData.height / tint(color)
+//   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
+//                               { cell, pieces: { role: [[{ geometry, material }], …] } }
 //   models.setAmbient(on)     → idle animations (pawns breathing, drone rotors) while board animations are on
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version); the renderer only gets
@@ -28,6 +30,7 @@ const FILES = {
   drone: 'drone.glb',
   aerotrain: 'aerotrain.glb',
   apartments: 'apartments.glb',
+  snap: 'buildsnap.glb',
 };
 const BASE = new URL('../../assets/models/', import.meta.url);
 
@@ -365,8 +368,32 @@ function createLibrary(gltf) {
   // Height of apartment k's floor above the square.
   const aptY = (k) => aptHeights.slice(0, k).reduce((a, b) => a + b, 0);
 
+  // ── BuildSnap kit: each piece as its geometries (piece-local, board units) and materials ──
+  const snapKit = { cell: 0.24, pieces: {} };
+  for (const piece of gltf.snap.scene.children) {
+    const { role, cell } = piece.userData;
+    if (!role) continue;
+    snapKit.cell = cell ?? snapKit.cell;
+    piece.position.set(0, 0, 0);
+    piece.updateMatrixWorld(true);
+    const parts = [];
+    piece.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = [o.material].flat();
+      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      if (mats.length === 1) parts.push({ geometry: geo, material: mats[0] });
+      else for (const gr of geo.groups) {
+        const sub = geo.clone();
+        sub.setIndex(Array.from(geo.index.array.slice(gr.start, gr.start + gr.count)));
+        sub.clearGroups();
+        parts.push({ geometry: sub, material: mats[gr.materialIndex] });
+      }
+    });
+    (snapKit.pieces[role] ??= []).push(parts);
+  }
+
   return {
-    pawn, vehicle, track, aptLevel, aptY,
+    pawn, vehicle, track, aptLevel, aptY, snapKit,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;

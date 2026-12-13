@@ -48,6 +48,16 @@ export const MODEL_CREDITS = [
     license: { name: 'Sketchfab Standard', url: 'https://sketchfab.com/licenses' },
     changes: 'Split into floors stacked per apartment, scaled down, textures resized and compressed, tape lights recoloured in the player colours.',
   },
+  {
+    // TODO before release: confirm the author's name and licence terms with the source (supplied
+    // as BuildSnap.glb / BuildSnap.blend without a licence file).
+    use: 'City skyline in the plaza',
+    title: 'Buildsnap - Procedural Buildings',
+    source: 'https://superhivemarket.com/products/buildsnap',
+    author: 'Buildsnap on Superhive', authorUrl: 'https://superhivemarket.com/products/buildsnap',
+    license: { name: 'Superhive (Blender Market) licence', url: 'https://superhivemarket.com/products/buildsnap' },
+    changes: 'Kit pieces stacked into towers that grow with the city, scaled down, mesh simplified, walls darkened, lights recoloured in the player colours.',
+  },
 ];
 
 const SOFTWARE = [

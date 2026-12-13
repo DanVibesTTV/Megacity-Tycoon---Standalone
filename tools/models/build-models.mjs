@@ -445,6 +445,54 @@ function splitByHeight(doc, from, to, cut) {
   });
 }
 
+// ── 6. BuildSnap kit → plaza skyline pieces ──
+// A modular building kit: each piece is a 2 × 2 × 2 cell (model units) centred on its node, wall
+// pieces face +Z with their balcony band between z = 1 and 2.2, Corner fills the band's −X end.
+// The assembled examples in the file are empty, so the game stacks the pieces itself
+// (src/local/city-skyline.js). Kept: ground-floor fronts, upper-floor fronts, the corner, the
+// roof tile, the roof trim and two rooftop units. extras.role says what each piece is for;
+// extras.cell is the size of one cell in board units.
+const SNAP_PIECES = {
+  ground: ['Door 1', 'Door 2', 'Door 3', 'Shop.001'],
+  wall: ['Window', 'Window 2', 'Window  3', 'Window 4', 'Open Window', 'Open Window 2', 'Open Window 3', 'Open Window 4',
+    'Vertical Window', 'Vertical Window 2', 'Vertical Window 3', 'Ventilation Wall', 'Ventilation Wall 2', 'Vents', 'Stairs Wall', 'Cables'],
+  corner: ['Corner'],
+  roof: ['Ceiling'],
+  trim: ['Top Floor Trim'],
+  top: ['Air Conditioner.006', 'Cube.001'],
+};
+async function buildSnap() {
+  const doc = await io.read(path.join(SRC, 'BuildSnap.glb'));
+  const scene = doc.getRoot().listScenes()[0];
+  const role = {};
+  for (const [r, names] of Object.entries(SNAP_PIECES)) for (const n of names) role[n] = r;
+  for (const n of scene.listChildren()) {
+    if (!role[n.getName()]) { n.dispose(); continue; }
+    n.setTranslation([0, 0, 0]); // each piece around its own cell centre
+  }
+  const S = 0.12; // one 2-unit cell → 0.24 board units
+  wrap(doc, 'tmp', new THREE.Matrix4().makeScale(S, S, S));
+  bakeTransforms(doc);
+  const pieces = regroup(doc, Object.fromEntries(Object.keys(role).map((name) => [`Snap_${name.replace(/\W+/g, '_')}`,
+    (n) => [n, ...ancestors(n)].some((a) => a.getName() === name)])));
+  for (const [key, node] of Object.entries(pieces)) {
+    const name = Object.keys(role).find((r) => `Snap_${r.replace(/\W+/g, '_')}` === key);
+    node.setExtras({ role: role[name], cell: 2 * S, credit: 'buildsnap' });
+  }
+  // Materials: dark walls for the night plaza; the cyan and white strips (Light 1–3) take the player colour;
+  // "Rnadom Color" (a per-object random colour in Blender, lost in the export) and the inset panels
+  // (Details 2) are tinted towards it.
+  const mat = (n) => doc.getRoot().listMaterials().find((m) => m.getName() === n);
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  mat('Walls')?.setBaseColorFactor([0.07, 0.07, 0.1, 1]).setRoughnessFactor(0.8).setMetallicFactor(0.1);
+  mat('Walls.001')?.setBaseColorFactor([0.035, 0.035, 0.05, 1]);
+  mat('Light OFF')?.setBaseColorFactor([0.05, 0.06, 0.1, 1]).setRoughnessFactor(0.2);
+  mat('Rnadom Color')?.setBaseColorFactor([0.55, 0.55, 0.6, 1]);
+  playerGlow(doc, ['Light 3', 'Light 1', 'Light 2', 'Gradient'], { strength: 1.4 });
+  playerTint(doc, ['Rnadom Color', 'Details 2']); // shop fronts and the inset wall panels
+  await finish(doc, 'buildsnap.glb', { ratio: 0.5, error: 0.004, joinMeshes: true });
+}
+
 const only = process.argv[3]?.split(',');
-const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments };
+const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap };
 for (const [name, job] of Object.entries(jobs)) if (!only || only.includes(name)) await job();
