@@ -29,7 +29,7 @@ test('apartments and tiers make towers taller, within each plot\'s cap', () => {
   const high = skylinePlan(fakeGame({ owner, apts: [, 4, 4, 4], tiers: { '0:food': 3, '0:data': 3 } }));
   const floors = (p) => p.reduce((a, t) => a + t.floors, 0);
   assert.ok(floors(high) > floors(low));
-  for (const t of high) assert.ok(t.floors <= PLOTS[t.plot][4]);
+  for (const t of high) assert.ok(t.floors <= PLOTS[t.plot].max);
 });
 
 test('bankrupt players own no towers', () => {

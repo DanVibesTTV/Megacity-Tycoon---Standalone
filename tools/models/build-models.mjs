@@ -493,6 +493,60 @@ async function buildSnap() {
   await finish(doc, 'buildsnap.glb', { ratio: 0.5, error: 0.004, joinMeshes: true });
 }
 
+// ── 7. Futuristic City (golukumar) → plaza landmarks ──
+// Two scenes by the same artist, given as separate downloads: the "Futuristic City" block (towers,
+// a TV-station slab, a small neon building, an elevated road with cable stays) and a megastructure
+// complex with its own ring road. The game places them on plaza lots (src/local/city-skyline.js);
+// each part is centred on x/z, standing on y = 0, all at one scale so they keep their sizes.
+//   folders: <pack>/futuristic_city (scene.gltf) and <pack>/futuristic-city-mega (source/Untitled.glb)
+function placePart(node, scale) {
+  const box = boundsOf([node]);
+  const c = box.getCenter(new THREE.Vector3());
+  const m = new THREE.Matrix4().makeScale(scale, scale, scale).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)).toArray();
+  node.traverse((n) => { if (n.getMesh()) transformMesh(n.getMesh(), m); });
+  const b = boundsOf([node]);
+  node.setExtras({ ...node.getExtras(), size: b.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) });
+}
+
+async function buildCity() {
+  const folder = 'futuristic_city';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  bakeTransforms(doc);
+  const under = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
+  const g = regroup(doc, {
+    CityTower: under(/^C_B_1_11$/),
+    CitySlim: under(/^roof_29$/),
+    CityStation: under(/^Object_12[34]$/),
+    CitySmall: under(/^Cube\.003_2_131$/),
+    CityBridge: under(/^Object_1[67]$/),
+  });
+  const S = 0.052; // the tall tower (31 units) → 1.6 board units
+  for (const [name, node] of Object.entries(g)) { placePart(node, S); node.setExtras({ ...node.getExtras(), credit: 'futuristic-city', kind: name }); }
+  // Lit windows and signs take the owner's colour where the model has an emissive map.
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  await greyEmissive(doc);
+  for (const m of doc.getRoot().listMaterials()) if (m.getEmissiveTexture()) m.setExtras({ ...m.getExtras(), playerGlow: true, strength: 1.2 });
+  await finish(doc, 'city.glb', { size: 512, ratio: 0.12, error: 0.01, heavy: 3000, joinMeshes: true });
+  copyLicense(folder, 'futuristic-city');
+}
+
+async function buildMega() {
+  const folder = 'futuristic-city-mega';
+  const doc = await io.read(path.join(SRC, folder, 'source', 'Untitled.glb'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  bakeTransforms(doc);
+  const g = regroup(doc, { CityMega: () => true });
+  const box = boundsOf([g.CityMega]);
+  placePart(g.CityMega, 2.3 / Math.max(box.max.x - box.min.x, box.max.z - box.min.z));
+  g.CityMega.setExtras({ ...g.CityMega.getExtras(), credit: 'futuristic-city-mega', kind: 'CityMega' });
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  await greyEmissive(doc);
+  const main = doc.getRoot().listMaterials().find((m) => m.getName() === 'Material.001');
+  main?.setExtras({ playerGlow: true, strength: 1.1 }); // the lit windows
+  await finish(doc, 'city-mega.glb', { size: 1024, ratio: 0.5, error: 0.004, joinMeshes: true });
+}
+
 const only = process.argv[3]?.split(',');
-const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap };
+const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega };
 for (const [name, job] of Object.entries(jobs)) if (!only || only.includes(name)) await job();

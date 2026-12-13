@@ -13,6 +13,8 @@
 //   models.aptLevel(k, color) → Object3D for apartment k (0..3), with userData.height / tint(color)
 //   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
 //                               { cell, pieces: { role: [[{ geometry, material }], …] } }
+//   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
+//                               CitySmall, CityBridge, CityMega), lit windows in `color`; userData.size
 //   models.setAmbient(on)     → idle animations (pawns breathing, drone rotors) while board animations are on
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version); the renderer only gets
@@ -31,11 +33,13 @@ const FILES = {
   aerotrain: 'aerotrain.glb',
   apartments: 'apartments.glb',
   snap: 'buildsnap.glb',
+  city: 'city.glb',
+  mega: 'city-mega.glb',
 };
 const BASE = new URL('../../assets/models/', import.meta.url);
 
 // How strongly each kind of part glows in the player's colour.
-const GLOW = { pawn: 2.2, truck: 1.8, drone: 0.9, train: 1.6, apt: 0.9 };
+const GLOW = { pawn: 2.2, truck: 1.8, drone: 0.9, train: 1.6, apt: 0.9, city: 1.2 };
 // How far tinted parts (the truck's cargo bag, the train's body) move to the player colour.
 const TINT = 0.5;
 
@@ -435,8 +439,27 @@ function createLibrary(gltf) {
     (snapKit.pieces[role] ??= []).push(parts);
   }
 
+  // ── Futuristic City landmarks (plaza) ──
+  const landmarks = {};
+  for (const g of [gltf.city, gltf.mega]) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
+  // Their daylight concrete is near white: darker for the night-time plaza (lit parts stay bright).
+  const dimmed = new Set();
+  for (const n of Object.values(landmarks)) n.traverse((o) => {
+    for (const m of o.isMesh ? [o.material].flat() : []) if (!dimmed.has(m) && !m.userData.playerGlow) { m.color.multiplyScalar(0.5); dimmed.add(m); }
+  });
+  function landmark(kind, color) {
+    const src = landmarks[kind];
+    if (!src) return null;
+    const { obj, tint } = tinted(src, color, GLOW.city, { baseTint: 0 });
+    obj.position.set(0, 0, 0);
+    const g = wrap(obj);
+    g.userData.size = src.userData.size;
+    g.userData.tint = tint;
+    return g;
+  }
+
   return {
-    pawn, vehicle, track, aptLevel, aptY, snapKit,
+    pawn, vehicle, track, aptLevel, aptY, snapKit, landmark,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;
