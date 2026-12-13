@@ -14,6 +14,7 @@ import { SQUARES, DISTRICTS, TYPE_NAMES } from '../../games/megacity/logic.js';
 import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
 import { Sfx } from '../../renderer/audio.js';
+import { Music } from './music.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
@@ -212,6 +213,7 @@ async function play(match) {
   const token = ++runToken;
   if (current) quitView();
   document.body.classList.add('playing');
+  music.play('game');
   $('#menu').hidden = true;
   $('#game').hidden = false;
   $('#winner').hidden = true;
@@ -413,6 +415,7 @@ function toMenu() {
   runToken++;
   quitView();
   document.body.classList.remove('playing');
+  music.play('menu');
   $('#game').hidden = true;
   $('#winner').hidden = true;
   $('#menu').hidden = false;
@@ -675,9 +678,14 @@ function quitGame() {
 // Sound effects are synthesized in code (renderer/audio.js): no audio files, so they work
 // offline and in the packaged app. Volume and mute come from the settings.
 const sfx = new Sfx({ volume: 0.8, muted: false });
+// Music: DanVibes' tracks (src/local/music.js). The theme loops on the menu screens, the rest
+// play as a shuffled playlist during a match. Mute silences both.
+const music = new Music({ volume: 0.5, muted: false });
 function applySound(s) {
   sfx.setVolume(s.sfxVolume);
   sfx.muted = s.muted;
+  music.setVolume(s.musicVolume);
+  music.muted = s.muted;
 }
 onSettingsChange((st) => applySound(st.settings));
 onSettingsChange((st) => {
@@ -694,10 +702,12 @@ applySound(getSettings());
 wireMenu();
 wirePanel();
 renderMenu();
+music.play('menu');
 // Debug/testing handle (e.g. automated browser checks). Not used by the game itself.
 window.megacity = {
   get match() { return current?.match ?? null; },
   get waiting() { return !!picker && !presenting; },
+  get music() { return { mode: music.mode, track: music.nowPlaying, time: music.audio?.currentTime ?? 0, volume: music.audio?.volume ?? 0 }; },
   pick,
   squareAt: (x, y) => (stage ? squareAt(x, y) : -1),
   // Screen point (client px) of a square's centre.

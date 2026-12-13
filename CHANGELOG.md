@@ -6,6 +6,10 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Music by DanVibes:** the Megacity Theme now plays on a loop in the menus, and a match plays
+  six more DanVibes tracks as a shuffled playlist. All tracks are at the same loudness, so none is
+  suddenly louder than the others. Set it with **Settings → Music volume**; **Mute** silences
+  music and effects together. The tracks are listed under **Credits**.
 - **Faster network traffic, with a speed slider:** the trucks, monorail cars, drones and fiber
   pulses on the property networks now move twice as fast. Change it any time, mid-game too, with
   **Settings → Traffic speed** (from 0.25× to 4×); the vehicles speed up or slow down as you drag.

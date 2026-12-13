@@ -19,7 +19,8 @@ const ENTRY = 'app://game/index.html';
 
 // The game's ES modules, import map and fetch() calls need a real origin, not file://.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  // stream: lets <audio> play the music files from app:// (media needs streamed responses).
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
 
 // One fixed data folder (%APPDATA%\megacity-tycoon on Windows) for settings.json and the saved
