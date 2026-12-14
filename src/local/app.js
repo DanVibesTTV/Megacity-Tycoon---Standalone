@@ -22,7 +22,7 @@ import { Music } from './music.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
-import { loadModels } from './models.js';
+import { loadModels, prefetchModels, modelProgress } from './models.js';
 import { createCitySkyline } from './city-skyline.js';
 import { createCityLife } from './city-life.js';
 import { openCredits } from './credits.js';
@@ -226,6 +226,21 @@ function getStage() {
   return stage;
 }
 
+// "Building the city…" over the stage while models load and are pre-cached. Shown only if that
+// takes longer than a blink. Returns a function that hides it.
+function showLoading() {
+  const el = $('#loading');
+  const bar = el.querySelector('i');
+  const tick = () => {
+    const p = modelProgress();
+    bar.style.width = `${p.total ? Math.round((p.done / p.total) * 90) : 0}%`; // the last 10%: the GPU step
+  };
+  tick();
+  const timer = setInterval(tick, 100);
+  const show = setTimeout(() => { el.hidden = false; }, 150);
+  return () => { clearInterval(timer); clearTimeout(show); bar.style.width = '100%'; el.hidden = true; };
+}
+
 // net: hosting online (OnlineHost). client: joined someone's game (OnlineClient; match is its copy).
 async function play(match, { net = null, client = null } = {}) {
   const token = ++runToken;
@@ -238,13 +253,20 @@ async function play(match, { net = null, client = null } = {}) {
   const st = getStage();
   st.resize();
   const seats = match.players.map((p) => ({ id: p.seat, name: p.name, color: p.color }));
+  // Loading screen: the models are read (usually already done on the menu, see prefetchModels),
+  // then pre-cached on the graphics card so nothing new freezes the game mid-match.
+  const stopLoading = showLoading();
   // The 3D models (bots, apartments, vehicles); null → the built-in shapes.
   const models = await loadModels(st);
-  if (token !== runToken) return;
+  const lifeLib = models?.snapKit ? await models.life?.() : null;
+  if (token !== runToken) return stopLoading();
   models?.setAmbient(getSettings().boardFx, st);
   const view = createRenderer(st, { seats, networks: false, models, skyline: !models?.snapKit });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
+  await models?.warmUp?.(lifeLib);
+  stopLoading();
+  if (token !== runToken) return;
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
   current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false, net, client };
   $('#btn-save').hidden = !!(net || client);   // online games aren't saved
@@ -270,15 +292,13 @@ async function play(match, { net = null, client = null } = {}) {
     current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, roadKit: models.roadKit, colors: seats.map((p) => p.color) });
     current.sky.setAnimated(getSettings().boardFx);
     current.sky.sync(match.game);
-    // Street life (traffic, people, set pieces): its models load in the background.
-    const here = current;
-    models.life?.().then((lib) => {
-      if (!lib || token !== runToken || current !== here) return;
-      here.life = createCityLife(st, { lib });
-      here.life.setAnimated(getSettings().boardFx);
-      here.life.setSpeed(getSettings().trafficSpeed);
-      here.life.sync(here.match.game);
-    });
+    // Street life (traffic, people, set pieces): loaded and pre-cached with the rest above.
+    if (lifeLib) {
+      current.life = createCityLife(st, { lib: lifeLib });
+      current.life.setAnimated(getSettings().boardFx);
+      current.life.setSpeed(getSettings().trafficSpeed);
+      current.life.sync(match.game);
+    }
   }
   if (client) clientLoop(token);
   else loop(token);
@@ -558,6 +578,7 @@ function toMenu() {
   online.forget();
   document.body.classList.remove('playing');
   music.play('menu');
+prefetchModels(); // reads the model files while the menu is up, so a match starts sooner
   $('#game').hidden = true;
   $('#winner').hidden = true;
   $('#menu').hidden = false;
