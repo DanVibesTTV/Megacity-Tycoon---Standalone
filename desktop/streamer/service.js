@@ -20,6 +20,7 @@ import { Twitch } from './twitch.js';
 
 const CHAT_GAP_MS = 1600;  // Twitch allows 20 messages per 30 s; stay well below
 const CHAT_QUEUE_MAX = 6;  // more than this waiting: the oldest moments are dropped
+const PLUGIN_RECHECK_MS = 10000;
 
 export class StreamerService {
   // files: { config, secrets }; builtInClientId: the public Twitch client ID shipped with the game.
@@ -71,11 +72,16 @@ export class StreamerService {
     this.running = true;
     this.lumia.configure({ token: this.secrets.get('lumiaToken'), port: this.config.lumiaApiPort });
     this.plugin.check();
+    // Lumia (and so the plugin) can start after the game: look again every few seconds until found.
+    clearInterval(this.pluginTimer);
+    this.pluginTimer = setInterval(() => { if (this.running && !this.plugin.found) this.plugin.check(); }, PLUGIN_RECHECK_MS);
+    this.pluginTimer.unref?.();
     if (this.clientId) await this.twitch.start();
   }
 
   stop() {
     this.running = false;
+    clearInterval(this.pluginTimer);
     this.lumia.close();
     this.twitch.close();
     this.chatQueue = [];
@@ -141,7 +147,7 @@ export class StreamerService {
     if (found) {
       await this.plugin.alert('game_event', { game: 'megacity', gameName: 'Megacity Tycoon', event: 'test', eventTitle: 'Test', eventText: 'Megacity Tycoon is connected to Lumia Stream' });
       this.#note(true, 'Sent a test alert to Lumia (Other Game Event).');
-    } else this.#note(false, 'The Stream Board Games plugin did not answer. Is it installed and on in Lumia?');
+    } else this.#note(false, `The Stream Board Games plugin did not answer (${this.plugin.status.detail}). In Lumia, check that the plugin is installed and turned on, and that its Port setting matches the Plugin port under Advanced here.`);
     return this.state();
   }
 
@@ -238,6 +244,7 @@ export class StreamerService {
     this.lumia.close();
     this.twitch.close();
     clearTimeout(this.chatTimer);
+    clearInterval(this.pluginTimer);
   }
 }
 
