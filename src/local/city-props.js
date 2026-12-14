@@ -4,7 +4,8 @@
 // built lots, and on the roofs antennas, water tanks, vents and billboards. Billboards and
 // posters show the streamer's emotes (billboard-screen.js).
 //
-//   const props = createCityProps(stage, { spawn, drop, top, busy, seed });
+//   const props = createCityProps(stage, { spawn, drop, instance, top, busy, seed });
+//   (instance(obj): draw a placed prop instanced, see instancer.js)
 //   props.sync(level, builtPlots); props.tick(t, animated); props.dispose();
 
 import * as THREE from 'three';
@@ -29,7 +30,7 @@ function rng(seed) {
   };
 }
 
-export function createCityProps(stage, { spawn, drop, top, busy = [], seed = 11 }) {
+export function createCityProps(stage, { spawn, drop, instance = () => {}, top, busy = [], seed = 11 }) {
   const screens = createScreens({ onChange: () => stage.invalidate?.() });
   let screenSeed = 0;
   const rand = rng(seed);
@@ -52,6 +53,7 @@ export function createCityProps(stage, { spawn, drop, top, busy = [], seed = 11 
     m.obj.position.set(x, y, z);
     m.obj.rotation.y = rot;
     if (/^(Billboard|Poster)/.test(kind)) lightUp(m);
+    instance(m.obj); // all of these stand still: drawn instanced (screens stay as they are)
     return m;
   };
   const remove = (m) => {

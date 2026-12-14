@@ -32,6 +32,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
+import { mergeInPlace } from './merge-parts.js';
 
 const FILES = {
   pawn: 'pawn-bot.glb',
@@ -173,7 +174,14 @@ async function warmUp(stage, gltf, lib, lifeLib) {
     add(lib.landmark('CityTower', color));
   } catch (err) { console.warn('[models] warm-up sample failed', err); }
   for (const parts of Object.values(lib.snapKit?.pieces ?? {})) for (const p of parts[0] ?? []) add(new THREE.Mesh(p.geometry, p.material));
-  if (lifeLib) for (const kind of lifeLib.kinds) { try { add(lifeLib.make(kind)?.obj); } catch { /* skip that one */ } }
+  if (lifeLib) for (const kind of lifeLib.kinds) {
+    try {
+      const m = lifeLib.make(kind);
+      add(m?.obj);
+      // Street props are drawn instanced (instancer.js): that is a shader variant of its own.
+      m?.obj.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material)) add(new THREE.InstancedMesh(o.geometry, o.material, 1)); });
+    } catch { /* skip that one */ }
+  }
   group.traverse((o) => { o.frustumCulled = false; });
   const { renderer, scene, camera } = stage;
   scene.add(group);
@@ -193,6 +201,8 @@ async function warmUp(stage, gltf, lib, lifeLib) {
 // Street-life models, each fitted to its size and facing +Z: make(kind) → { obj, mixer, clips }
 // (obj: a group standing on y = 0; mixer: its AnimationMixer when it has clips; clips by name).
 function createLifeLibrary(gltf) {
+  // Parts merged per material (merge-parts.js): far fewer draw calls per car, person or prop.
+  for (const g of Object.values(gltf)) mergeInPlace(g.scene, g.animations);
   const fits = new Map();
   function fitOf(kind, src) {
     if (fits.has(kind)) return fits.get(kind);
@@ -338,6 +348,9 @@ function createLibrary(gltf) {
   }
 
   // ── pawn ──
+  // Its ~80 glowing panels and body parts merged per material (merge-parts.js): a few draw calls.
+  mergeInPlace(gltf.pawn.scene, gltf.pawn.animations);
+  mergeInPlace(gltf.drone.scene, gltf.drone.animations);
   const pawnSrc = gltf.pawn.scene;
   const idleClip = gltf.pawn.animations.find((a) => a.name === 'idle');
   const walkClip = gltf.pawn.animations.find((a) => a.name === 'walk');
@@ -646,6 +659,7 @@ function createLibrary(gltf) {
   for (const [kind, n] of Object.entries(landmarks)) n.traverse((o) => {
     for (const m of o.isMesh ? [o.material].flat() : []) if (!dimmed.has(m)) { m.color.multiplyScalar(DIM[kind] ?? 0.5); dimmed.add(m); }
   });
+  for (const n of Object.values(landmarks)) mergeInPlace(n); // parts per material: fewer draw calls
   function landmark(kind, color) {
     const src = landmarks[kind];
     if (!src) return null;
