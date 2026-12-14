@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { roadTiles, ROAD_W, PLOTS, skylinePlan, cityLevel } from './skyline-plan.js';
 import { createTraffic } from './traffic.js';
 import { createCityProps } from './city-props.js';
+import { createInstancer } from './instancer.js';
 
 const TOP = 0.402;          // the board's top face (as in city-skyline.js)
 const HOVER = 0.014;        // hover cars float this high
@@ -56,8 +57,11 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     if (m.mixer) mixers.add(m.mixer);
     return m;
   };
+  // Props that stand still are drawn instanced (one draw call per repeated part).
+  const inst = createInstancer(stage.scene);
   const drop = (m) => {
     if (!m) return;
+    inst.remove(m.obj);
     m.obj.removeFromParent();
     if (m.mixer) { m.mixer.stopAllAction(); mixers.delete(m.mixer); }
   };
@@ -197,7 +201,7 @@ export function createCityLife(stage, { lib, seed = 7 }) {
       crateSpots.push({ x, z, rot: (r.alongX ? 0 : Math.PI / 2) + (r2() - 0.5) * 0.4, n: 1 + Math.floor(r2() * 3) });
     }
   }
-  const props = createCityProps(stage, { spawn, drop, top: TOP, seed: seed + 4,
+  const props = createCityProps(stage, { spawn, drop, instance: inst.add, top: TOP, seed: seed + 4,
     busy: [...PIECES.map((p) => ({ x: p.x, z: p.z, r: 0.3 })), ...crateSpots.map((c) => ({ x: c.x, z: c.z, r: 0.1 }))] });
   let crates = [];
   function setCrates(lvl) {
@@ -214,6 +218,7 @@ export function createCityLife(stage, { lib, seed = 7 }) {
         const off = k === 1 ? 0.03 : 0;
         m.obj.position.set(s.x + Math.cos(s.rot) * off, TOP + 0.003 + (k === 2 ? h : 0), s.z - Math.sin(s.rot) * off);
         m.obj.rotation.y = s.rot + (k === 2 ? 0.3 : 0);
+        inst.add(m.obj);
         stack.push(m);
       }
       crates.push(stack);
@@ -280,6 +285,7 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     dispose() {
       disposed = true;
       props.dispose();
+      inst.dispose();
       for (const o of [...root.children]) root.remove(o);
       for (const m of mixers) m.stopAllAction();
       mixers.clear();
