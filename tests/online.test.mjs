@@ -181,8 +181,9 @@ test('anti-cheat: a joined player can only pick allowed options in their own dec
   const pick = host.waitForPick(match.decision());
   c.transport.send({ t: 'pick', move: match.moves, index: match.enabledOptions()[0] });
   match.choose(await pick);
+  // Earlier moves (the host's own turns above) are queued first: read up to the latest one.
   let msg;
-  do msg = await c.next(); while (msg.t !== 'move');
+  do msg = await c.next(); while (msg.t !== 'move' || c.match.moves < match.moves);
   assert.equal(c.match.state.players[1].cash, match.state.players[1].cash);
   listen();
 });
