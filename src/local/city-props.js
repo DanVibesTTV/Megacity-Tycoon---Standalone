@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { PLOTS } from './skyline-plan.js';
 import { lightSpots, trafficLightSpots, binSpots, kerbSlots, pathLightSpots } from './street-plan.js';
 import { createScreens } from './billboard-screen.js';
+import { fullDetail } from './lod.js';
 
 const ROOF_KINDS = ['Roof_ANT_1_1', 'Roof_ANT_1_5', 'Roof_ANT_1_10', 'Roof_ANT_2_13', 'Roof_ANT_3_8', 'Roof_WT_1', 'Roof_WT_2',
   'Roof_WT_3', 'Roof_Vents_1', 'Roof_ST_1', 'Roof_STC_2', 'Roof_STC_3'];
@@ -135,6 +136,7 @@ export function createCityProps(stage, { spawn, drop, instance = () => {}, top, 
   // run while the tower stands at full height (not rising).
   function* roofSpots(group) {
     group.updateMatrixWorld(true);
+    fullDetail(group); // the real roof, not a far-away simplified one
     const box = new THREE.Box3().setFromObject(group);
     const size = box.getSize(new THREE.Vector3());
     const step = Math.max(0.045, Math.max(size.x, size.z) / 16);
@@ -143,6 +145,7 @@ export function createCityProps(stage, { spawn, drop, instance = () => {}, top, 
     for (let x = box.min.x + step / 2; x < box.max.x; x += step) {
       for (let z = box.min.z + step / 2; z < box.max.z; z += step) {
         yield;
+        fullDetail(group); // a frame may have run since the last ray
         ray.set(new THREE.Vector3(x, box.max.y + 0.05, z), down);
         const hit = ray.intersectObject(group, true)[0];
         if (!hit?.face || hit.point.y < top + 0.1) continue;

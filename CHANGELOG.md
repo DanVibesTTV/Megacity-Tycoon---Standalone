@@ -6,6 +6,13 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Graphics quality setting:** **Settings → Graphics quality** (High, Medium, Low). Buildings,
+  cars, people and street props far from the camera are drawn with simpler models, and Medium and
+  Low also have less traffic and fewer people. High looks the same as before, with about 40% less
+  for the graphics card to draw in a big city; Low is for older PCs (about 60% less). It changes
+  at once, mid-game too.
+- Fixed: the **Building the city…** step could stop part-way, so some models still made the game
+  freeze for a moment the first time they appeared.
 - **Higher frame rate in a big city:** streetlights, bins, benches, rooftop clutter and crates are
   drawn in batches, and the cars, people, props and bot pawns are made of far fewer pieces. A
   late-game city now takes about 60% fewer draw calls (2,700 → 1,100), with no visible change.

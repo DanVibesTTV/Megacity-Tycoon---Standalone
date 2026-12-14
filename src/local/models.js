@@ -33,6 +33,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeInPlace } from './merge-parts.js';
+import { simplified, lodReady, LOD_LEVELS } from './lod.js';
 
 const FILES = {
   pawn: 'pawn-bot.glb',
@@ -127,6 +128,7 @@ function useEnv(stage, gltf) {
   for (const g of Object.values(gltf)) {
     g.scene.traverse((o) => {
       if (!o.isMesh) return;
+      o.geometry.userData.lod = true; // model geometry: may be simplified far away (lod.js)
       for (const m of [o.material].flat()) {
         m.envMap = env;
         m.envMapIntensity = 0.55;
@@ -150,7 +152,7 @@ async function load(stage) {
     })
     .catch((err) => { console.warn('[models] no street life:', err); return null; }));
   let warmed = null;
-  lib.warmUp = (lifeLib) => (warmed ??= warmUp(stage, gltf, lib, lifeLib));
+  lib.warmUp = (lifeLib, quality) => (warmed ??= warmUp(stage, gltf, lib, lifeLib, quality));
   return lib;
 }
 
@@ -161,7 +163,7 @@ async function load(stage) {
 // screen, after every light of the match is in the scene (shader programs depend on the lights).
 // The copies share geometry and materials with the sources, so nothing is disposed afterwards:
 // the uploaded data and compiled programs stay for the whole session.
-async function warmUp(stage, gltf, lib, lifeLib) {
+async function warmUp(stage, gltf, lib, lifeLib, quality = 'high') {
   const group = new THREE.Group();
   group.name = 'warm-up';
   const add = (o) => { if (o) group.add(o); };
@@ -179,10 +181,21 @@ async function warmUp(stage, gltf, lib, lifeLib) {
       const m = lifeLib.make(kind);
       add(m?.obj);
       // Street props are drawn instanced (instancer.js): that is a shader variant of its own.
-      m?.obj.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material)) add(new THREE.InstancedMesh(o.geometry, o.material, 1)); });
+      // (Only parts the instancer takes: no morph targets, which InstancedMesh can't draw here.)
+      m?.obj.traverse((o) => {
+        if (o.isMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && !Object.keys(o.geometry.morphAttributes).length) add(new THREE.InstancedMesh(o.geometry, o.material, 1));
+      });
     } catch { /* skip that one */ }
   }
   group.traverse((o) => { o.frustumCulled = false; });
+  // The far-away versions of every model for this quality (lod.js), made now rather than the
+  // first time each is needed mid-game. Another quality picked later makes its own as it goes.
+  if (await lodReady) {
+    const geos = new Set();
+    group.traverse((o) => { if (o.isMesh && o.geometry.userData.lod) geos.add(o.geometry); });
+    const details = (LOD_LEVELS[quality] ?? LOD_LEVELS.high).map(([, d]) => d).filter((d) => d < 1);
+    for (const g of geos) for (const d of details) simplified(g, d);
+  }
   const { renderer, scene, camera } = stage;
   scene.add(group);
   try {

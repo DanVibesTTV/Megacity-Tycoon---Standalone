@@ -12,6 +12,14 @@ export const WINDOW_MODES = [
 
 export const UI_SCALES = ['auto', 0.75, 0.9, 1, 1.25, 1.5, 1.75, 2];
 export const FPS_CAPS = [30, 60, 120, 144, 240, 0]; // 0 = no cap (follows the monitor)
+// Graphics quality: how much detail far-away models keep, and how many cars and people walk the
+// plaza (src/local/lod.js, city-life.js).
+export const GRAPHICS_QUALITIES = [
+  { id: 'high', name: 'High', hint: 'Full detail up close, simpler models only far away. All the traffic and people.' },
+  { id: 'medium', name: 'Medium', hint: 'Simpler models from a middle distance, about two thirds of the traffic and people.' },
+  { id: 'low', name: 'Low', hint: 'For older PCs: simple models everywhere but close up, under half the traffic and people.' },
+];
+export const STREET_DENSITY = { high: 1, medium: 0.7, low: 0.4 };
 
 // Common PC resolutions (physical pixels). The list offered is the ones that fit the screen,
 // plus the screen's own size.
@@ -40,6 +48,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   trafficSpeed: 1,
   // Small frames-per-second counter in a corner of the screen (F3 toggles it).
   showFps: false,
+  graphicsQuality: 'high',
 });
 
 export const TRAFFIC_SPEED = { min: 0.25, max: 4, step: 0.25 };
@@ -60,6 +69,7 @@ export function sanitizeSettings(raw) {
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
   if (typeof raw.boardFx === 'boolean') s.boardFx = raw.boardFx;
   if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
+  if (GRAPHICS_QUALITIES.some((q) => q.id === raw.graphicsQuality)) s.graphicsQuality = raw.graphicsQuality;
   if (Number.isFinite(raw.trafficSpeed)) {
     const v = Math.round(raw.trafficSpeed / TRAFFIC_SPEED.step) * TRAFFIC_SPEED.step;
     s.trafficSpeed = Math.min(TRAFFIC_SPEED.max, Math.max(TRAFFIC_SPEED.min, v));
