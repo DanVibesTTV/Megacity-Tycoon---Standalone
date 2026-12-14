@@ -1,0 +1,11 @@
+Model Information:
+* title:	Small Sci-fi Crate [Revamped]
+* source:	https://sketchfab.com/3d-models/small-sci-fi-crate-revamped-6dde396c566f4f159abd1169a9f3fc3b
+* author:	Paul Cheeseburger (https://sketchfab.com/vasyapupkincr)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Small Sci-fi Crate [Revamped]" (https://sketchfab.com/3d-models/small-sci-fi-crate-revamped-6dde396c566f4f159abd1169a9f3fc3b) by Paul Cheeseburger (https://sketchfab.com/vasyapupkincr) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

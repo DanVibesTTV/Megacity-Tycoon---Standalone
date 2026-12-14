@@ -1,0 +1,11 @@
+Model Information:
+* title:	SCI-FI Rooftops
+* source:	https://sketchfab.com/3d-models/sci-fi-rooftops-8f8a0ba6325a43afbdadd3c7687c953a
+* author:	Quadra3D (https://sketchfab.com/Quadra3D)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "SCI-FI Rooftops" (https://sketchfab.com/3d-models/sci-fi-rooftops-8f8a0ba6325a43afbdadd3c7687c953a) by Quadra3D (https://sketchfab.com/Quadra3D) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

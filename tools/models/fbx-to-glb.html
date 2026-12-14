@@ -1,0 +1,47 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Robot Playground: FBX → GLB</title></head>
+<body style="font: 14px system-ui; background: #15131c; color: #ddd; padding: 2em">
+<h1>Robot Playground: FBX → GLB</h1>
+<p>The "Robot Playground" download has an FBX file only. Pick its <code>source/Robot_Holo_5.fbx</code> and the seven
+images in <code>textures/</code> (all at once), then save the result as
+<code>robot-playground/source/robot-playground.glb</code> in the unzipped pack, before <code>npm run models</code>.
+Needs an internet connection (three.js's FBX loader and glTF exporter come from a CDN; the game itself doesn't use them).</p>
+<input type="file" id="files" multiple accept=".fbx,.jpg,.png">
+<p id="out"></p>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+const out = document.getElementById('out');
+document.getElementById('files').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  const byName = (n) => files.find((f) => f.name === n);
+  const fbxFile = files.find((f) => f.name.toLowerCase().endsWith('.fbx'));
+  if (!fbxFile) { out.textContent = 'Pick the .fbx file too.'; return; }
+  out.textContent = 'Converting…';
+  const fbx = new FBXLoader().parse(await fbxFile.arrayBuffer(), '');
+  const tl = new THREE.TextureLoader();
+  const tex = async (n, srgb) => {
+    const f = byName(n);
+    if (!f) throw new Error(`missing ${n}`);
+    const t = await tl.loadAsync(URL.createObjectURL(f));
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  // The FBX names its materials but its texture paths point at the author's disk: set them here.
+  const bot = new THREE.MeshStandardMaterial({ name: 'bot', map: await tex('bot_sg_albedo.jpg', true), emissiveMap: await tex('bot_sg_emissive.jpg', true), emissive: 0xffffff,
+    metalnessMap: await tex('bot_sg_metallic.jpg'), roughnessMap: await tex('bot_sg_roughness.jpg'), metalness: 1, roughness: 1 });
+  const holo = new THREE.MeshStandardMaterial({ name: 'holo', map: await tex('holo_sg_albedo.jpg', true), emissiveMap: await tex('holo_sg_emissive.jpg', true), emissive: 0xffffff,
+    alphaMap: await tex('holo_sg_opacity.jpg'), transparent: true, depthWrite: false });
+  fbx.traverse((o) => { if (o.isMesh) o.material = /holo/.test(o.material.name) ? holo : bot; });
+  const glb = await new GLTFExporter().parseAsync(fbx, { binary: true, animations: fbx.animations });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
+  a.download = 'robot-playground.glb';
+  a.click();
+  out.textContent = `Done: robot-playground.glb (${(glb.byteLength / 1e6).toFixed(1)} MB).`;
+});
+</script>
+</body></html>

@@ -164,14 +164,15 @@ export function createCitySkyline(stage, { kit, landmark = null, roadKit = null,
   function kitRoads() {
     const { junctions, runs } = roadTiles();
     const parts = new Map(); // material → geometries
-    const put = (src, m) => {
+    const poleParts = new Map(); // the light poles: their own mesh (street life swaps them for streetlights)
+    const put = (src, m, into = parts) => {
       src.updateMatrixWorld(true);
       src.traverse((o) => {
         if (!o.isMesh) return;
         const geo = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(m, o.matrixWorld));
         for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
-        if (!parts.has(o.material)) parts.set(o.material, []);
-        parts.get(o.material).push(geo);
+        if (!into.has(o.material)) into.set(o.material, []);
+        into.get(o.material).push(geo);
       });
     };
     const at = (x, z, rot, sx = 1, sz = 1, y = 0.004) => new THREE.Matrix4().makeTranslation(x, TOP + y, z)
@@ -198,16 +199,21 @@ export function createCitySkyline(stage, { kit, landmark = null, roadKit = null,
       if (roadKit.LightPole && r.len > 0.6) {
         const side = n % 2 ? 1 : -1, off = ROAD_W / 2 - 0.02;
         const px = r.alongX ? r.x : r.x + side * off, pz = r.alongX ? r.z + side * off : r.z;
-        put(roadKit.LightPole, at(px, pz, (r.alongX ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : (side > 0 ? Math.PI : 0)), 1, 1, 0));
+        put(roadKit.LightPole, at(px, pz, (r.alongX ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : (side > 0 ? Math.PI : 0)), 1, 1, 0), poleParts);
       }
     });
     const group = new THREE.Group();
     group.name = 'cityStreets';
-    for (const [mat, geos] of parts) {
-      const merged = mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)));
-      geos.forEach((g) => g.dispose());
-      if (merged) group.add(new THREE.Mesh(merged, mat));
+    const poles = new THREE.Group();
+    poles.name = 'cityLightPoles';
+    for (const [into, list] of [[group, parts], [poles, poleParts]]) {
+      for (const [mat, geos] of list) {
+        const merged = mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)));
+        geos.forEach((g) => g.dispose());
+        if (merged) into.add(new THREE.Mesh(merged, mat));
+      }
     }
+    group.add(poles);
     return group;
   }
   function plainRoads() {
@@ -239,7 +245,8 @@ export function createCitySkyline(stage, { kit, landmark = null, roadKit = null,
   function drop(t) {
     root.remove(t.group);
     // A landmark shares its model's geometry with the library: only its kerb is its own.
-    t.group.traverse((o) => { if (!t.group.userData.landmark || o.userData.own) o.geometry?.dispose(); });
+    // Street life's rooftop clutter (userData.borrowed) shares its geometry with the life library.
+    t.group.traverse((o) => { if (!o.userData.borrowed && (!t.group.userData.landmark || o.userData.own)) o.geometry?.dispose(); });
   }
 
   // Rises a tower from `fromH` to its full height (or in from nothing).
@@ -264,6 +271,7 @@ export function createCitySkyline(stage, { kit, landmark = null, roadKit = null,
         const fromH = had ? (had.seat === t.seat ? had.group.userData.height * had.group.scale.y : had.group.userData.height) : 0;
         if (had) drop(had);
         const group = PLOTS[t.plot].kind === 'snap' ? buildTower(t.plot, t.seat, t.floors) : buildLandmark(t.plot, t.seat);
+        group.userData.plot = t.plot;
         root.add(group);
         towers.set(t.plot, { group, seat: t.seat, floors: t.floors });
         rise(group, Math.min(fromH, group.userData.height));

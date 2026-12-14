@@ -18,9 +18,9 @@ test('an empty city has one neutral one-floor tower', () => {
 test('towers follow properties owned and are shared out by owner', () => {
   const owner = []; for (let i = 1; i <= 9; i++) owner[i] = i <= 6 ? 0 : 1; // 6 + 3 properties
   const plan = skylinePlan(fakeGame({ owner }));
-  assert.equal(plan.length, 4); // 1 + 9 / 3
-  assert.deepEqual(plan.map((t) => t.seat), [0, 0, 0, 1]);
-  assert.deepEqual(plan.map((t) => t.plot), [0, 1, 2, 3]);
+  assert.equal(plan.length, 5); // 1 + 9 / 1.85
+  assert.deepEqual(plan.map((t) => t.seat), [0, 0, 0, 1, 1]);
+  assert.deepEqual(plan.map((t) => t.plot), [0, 1, 2, 3, 4]);
 });
 
 test('apartments and tiers make towers taller, within each plot\'s cap', () => {
@@ -42,7 +42,7 @@ test('a full board builds the big blocks, which take over the lots they replace'
   const owner = []; for (let i = 0; i < 40; i++) owner[i] = i % 3;
   const plan = skylinePlan(fakeGame({ owner }));
   const built = new Set(plan.map((t) => t.plot));
-  assert.equal(lotsFor(40), PLOTS.length);
+  assert.equal(lotsFor(32), PLOTS.length);
   for (const [n, p] of PLOTS.entries()) for (const r of p.replaces) if (built.has(n)) assert.ok(!built.has(r));
   assert.ok(built.has(PLOTS.findIndex((p) => p.kind === 'CityMega')));
 });

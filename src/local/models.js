@@ -17,6 +17,9 @@
 //   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
 //                               CitySmall, CityBridge, CityMega, CityDystopia, CityCyberpunk), lit windows in `color`; userData.size
 //   models.roadKit            → { RoadStraight, RoadCross, RoadT, RoadCurve, RoadCrossing, LightPole }: street tiles
+//   models.landmark(…) also gives the Hong Kong blocks (HK1 … HK6) and the filling station (CityPump)
+//   models.life()             → Promise of the street-life library (cars, people, set pieces, crates),
+//                               loaded on demand: { make(kind) → { obj, mixer, clips } } (city-life.js)
 //   models.setAmbient(on)     → idle animations (pawns breathing, drone rotors) while board animations are on
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version); the renderer only gets
@@ -40,6 +43,29 @@ const FILES = {
   dystopia: 'city-dystopia.glb',
   cyberblock: 'city-cyberpunk.glb',
   roads: 'roads.glb',
+  hk: 'city-hk.glb',
+  pump: 'city-pump.glb',
+};
+// Street life (traffic, people, set pieces): loaded after the game has started (models.life()).
+const LIFE_FILES = {
+  CarBubble: 'veh-carbubble.glb', CarHover: 'veh-carhover.glb', CarCountach: 'veh-carcountach.glb',
+  CarViper: 'veh-carviper.glb', CarViper2: 'veh-carviper2.glb', Bike: 'veh-bike.glb', Walker: 'veh-walker.glb',
+  PersonF: 'person-f.glb', PersonM: 'person-m.glb', Trooper: 'person-trooper.glb', Hue: 'person-hue.glb', Fixer: 'person-fixer.glb',
+  Turret: 'set-turret.glb', Lift: 'set-lift.glb', HoloBot: 'set-holobot.glb', Crate: 'prop-crate.glb',
+  Bin: 'prop-bin.glb', Bench: 'prop-bench.glb', PathLight: 'prop-pathlight.glb', StreetLight: 'prop-streetlight.glb',
+  TrafficLight: 'prop-trafficlight.glb',
+};
+// Files holding several kinds, one per top node (already at board scale): Billboard1…3,
+// Poster1…3, Roof_* (rooftop clutter).
+const LIFE_SETS = ['prop-billboards.glb', 'prop-rooftops.glb'];
+// How each is fitted at run time (board units): length along its facing, height, or footprint.
+// turn: extra turn so it faces +Z.
+const LIFE_FIT = {
+  CarBubble: { length: 0.14, width: 0.08 }, CarHover: { length: 0.14, width: 0.08 }, CarCountach: { length: 0.135, width: 0.08 },
+  CarViper: { length: 0.135, width: 0.08 }, CarViper2: { length: 0.135, width: 0.08 }, Bike: { length: 0.09, width: 0.06 },
+  Walker: { length: 0.24 },
+  PersonF: { height: 0.072, turn: Math.PI }, PersonM: { height: 0.075 }, Trooper: { height: 0.078 }, Hue: { height: 0.07 }, Fixer: { height: 0.085 },
+  Turret: { height: 0.3 }, Lift: { foot: 0.36 }, HoloBot: { foot: 0.36 }, Crate: { length: 0.05 },
 };
 const BASE = new URL('../../assets/models/', import.meta.url);
 
@@ -58,16 +84,22 @@ export function loadModels(stage) {
   return loading;
 }
 
-async function load(stage) {
+async function loadAll(files) {
   const loader = new GLTFLoader();
-  const entries = await Promise.all(Object.entries(FILES).map(async ([k, f]) => [k, await loader.loadAsync(new URL(f, BASE).href)]));
-  const gltf = Object.fromEntries(entries);
+  const entries = await Promise.all(Object.entries(files).map(async ([k, f]) => [k, await loader.loadAsync(new URL(f, BASE).href)]));
+  return Object.fromEntries(entries);
+}
 
+let envMap = null;
+function useEnv(stage, gltf) {
   // Image-based light for the models only (PBR metal looks flat black without it). The board
   // and the other procedural pieces keep their look.
-  const pmrem = new THREE.PMREMGenerator(stage.renderer);
-  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
+  if (!envMap) {
+    const pmrem = new THREE.PMREMGenerator(stage.renderer);
+    envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+  }
+  const env = envMap;
   for (const g of Object.values(gltf)) {
     g.scene.traverse((o) => {
       if (!o.isMesh) return;
@@ -78,7 +110,66 @@ async function load(stage) {
       }
     });
   }
-  return createLibrary(gltf);
+}
+
+async function load(stage) {
+  const gltf = await loadAll(FILES);
+  useEnv(stage, gltf);
+  const lib = createLibrary(gltf);
+  let life = null;
+  lib.life = () => (life ??= Promise.all([loadAll(LIFE_FILES), loadAll(Object.fromEntries(LIFE_SETS.map((f) => [f, f])))])
+    .then(([g, sets]) => {
+      useEnv(stage, { ...g, ...sets });
+      for (const set of Object.values(sets)) for (const part of set.scene.children) g[part.name] = { scene: part, animations: [] };
+      return createLifeLibrary(g);
+    })
+    .catch((err) => { console.warn('[models] no street life:', err); return null; }));
+  return lib;
+}
+
+// Street-life models, each fitted to its size and facing +Z: make(kind) → { obj, mixer, clips }
+// (obj: a group standing on y = 0; mixer: its AnimationMixer when it has clips; clips by name).
+function createLifeLibrary(gltf) {
+  const fits = new Map();
+  function fitOf(kind, src) {
+    if (fits.has(kind)) return fits.get(kind);
+    const f = LIFE_FIT[kind] ?? {};
+    const probe = cloneSkinned(src);
+    probe.rotation.y = f.turn ?? 0;
+    probe.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(probe, true);
+    const size = box.getSize(new THREE.Vector3());
+    let k = 1;
+    if (f.length) k = f.length / size.z;
+    if (f.width) k = Math.min(k, f.width / size.x);
+    if (f.height) k = f.height / size.y;
+    if (f.foot) k = f.foot / Math.max(size.x, size.z);
+    const c = box.getCenter(new THREE.Vector3());
+    const fit = { k, x: -c.x * k, y: -box.min.y * k, z: -c.z * k, turn: f.turn ?? 0, height: size.y * k };
+    fits.set(kind, fit);
+    return fit;
+  }
+  function make(kind) {
+    const g = gltf[kind];
+    if (!g) return null;
+    const fit = fitOf(kind, g.scene);
+    const inner = cloneSkinned(g.scene);
+    inner.rotation.y = fit.turn;
+    inner.scale.setScalar(fit.k);
+    inner.position.set(fit.x, fit.y, fit.z);
+    const obj = new THREE.Group();
+    obj.add(inner);
+    obj.userData.height = fit.height;
+    inner.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = false; o.frustumCulled = !o.isSkinnedMesh; o.userData.borrowed = true; } });
+    let mixer = null;
+    const clips = {};
+    if (g.animations.length) {
+      mixer = new THREE.AnimationMixer(inner);
+      for (const a of g.animations) clips[a.name] = mixer.clipAction(a);
+    }
+    return { obj, mixer, clips };
+  }
+  return { make, kinds: Object.keys(gltf) };
 }
 
 // A copy of `src` whose PLAYER_GLOW materials (fresh copies) glow in `color`. Returns the copy and
@@ -483,10 +574,11 @@ function createLibrary(gltf) {
 
   // ── Futuristic City landmarks (plaza) ──
   const landmarks = {};
-  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock]) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
+  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump]) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
   // Their daylight concrete is near white: darker for the night-time plaza (lit parts stay bright).
   // The Futuristic City sets are lit for day; the dystopian and cyberpunk blocks are already dark.
-  const DIM = { CityDystopia: 1, CityCyberpunk: 0.75 };
+  // The Hong Kong blocks' worn concrete goes darker still, so their glowing windows and signs carry them.
+  const DIM = { CityDystopia: 1, CityCyberpunk: 0.75, CityPump: 0.8, HK1: 0.35, HK2: 0.35, HK3: 0.35, HK4: 0.35, HK5: 0.35, HK6: 0.35 };
   const dimmed = new Set();
   for (const [kind, n] of Object.entries(landmarks)) n.traverse((o) => {
     for (const m of o.isMesh ? [o.material].flat() : []) if (!dimmed.has(m)) { m.color.multiplyScalar(DIM[kind] ?? 0.5); dimmed.add(m); }

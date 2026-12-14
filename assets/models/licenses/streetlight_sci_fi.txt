@@ -1,0 +1,11 @@
+Model Information:
+* title:	Streetlight Sci Fi
+* source:	https://sketchfab.com/3d-models/streetlight-sci-fi-b044795234e042a496c136f6286ddb97
+* author:	Lexxn0x3 (https://sketchfab.com/Lexxn0x3)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Streetlight Sci Fi" (https://sketchfab.com/3d-models/streetlight-sci-fi-b044795234e042a496c136f6286ddb97) by Lexxn0x3 (https://sketchfab.com/Lexxn0x3) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
