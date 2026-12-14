@@ -133,12 +133,17 @@ pieces), the apartment towers (one building floor per apartment) and the plaza c
 kit towers and Futuristic City landmarks, then a megastructure, an advertising block and an
 arcology that take over smaller lots, built lot by lot as players buy properties and growing with
 apartments and type tiers, lit in their owners' colours) are glTF models in `assets/models/`,
-about 45 MB in all. Every apartment tower gets its own colour scheme and module turns.
+about 47 MB in all. Every apartment tower gets its own colour scheme and module turns.
 As the city grows, Hong Kong blocks and a filling station fill its edges and the streets come
 alive (`src/local/city-life.js`): hover cars drive the right-hand lanes without ever touching
 (`src/local/traffic.js`: one car per junction, a safe gap on every lane), people walk the
 pavements, crates pile up along the kerbs, and set pieces arrive with their own crew (a parked
-walker, a hologram robot, a cargo lift with its mechanic, a guarded turret). Those models load
+walker, a hologram robot, a cargo lift with its mechanic, a guarded turret). Streetlights line
+the streets, kawaii traffic lights hang over the junctions, bins stand on the corners, people sit
+on benches, path lights mark the built lots, and the roofs fill with antennas, water tanks and
+billboards (`src/local/city-props.js`, layout in `street-plan.js`). The billboards and posters show
+DanVibes emotes and the jumping logo (`assets/emotes/`) through a glitchy neon-screen shader
+(`src/local/billboard-screen.js`); the models' original adverts are not used. Those models load
 in the background after the board is up.
 Their glowing parts take each player's colour. Artists and licences are listed under **Credits** on
 the main menu and in `assets/models/CREDITS.md`. They are built from the full-size asset pack with
@@ -170,6 +175,7 @@ The paths match the original repository, so changes there are easy to compare an
 | `src/local/models.js`, `assets/models/` | 3D models (pawns, vehicles, monorail track, apartments); built by `tools/models/build-models.mjs` |
 | `src/local/city-skyline.js`, `skyline-plan.js` | plaza city: streets, BuildSnap towers and Futuristic City landmarks, built and grown from each player's properties, apartments and tiers |
 | `src/local/city-life.js`, `traffic.js` | street life in the plaza: traffic, pedestrians, crates and set pieces |
+| `src/local/city-props.js`, `street-plan.js`, `billboard-screen.js` | street furniture, rooftop clutter, emote billboards with the glitch shader |
 | `src/local/credits.js` | Credits screen (model artists and licences) |
 | `tests/` | Megacity rules tests and the local loop's tests |
 | `tools/sim-megacity.mjs` | bot balance simulator |

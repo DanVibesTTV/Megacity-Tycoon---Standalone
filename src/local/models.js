@@ -52,7 +52,12 @@ const LIFE_FILES = {
   CarViper: 'veh-carviper.glb', CarViper2: 'veh-carviper2.glb', Bike: 'veh-bike.glb', Walker: 'veh-walker.glb',
   PersonF: 'person-f.glb', PersonM: 'person-m.glb', Trooper: 'person-trooper.glb', Hue: 'person-hue.glb', Fixer: 'person-fixer.glb',
   Turret: 'set-turret.glb', Lift: 'set-lift.glb', HoloBot: 'set-holobot.glb', Crate: 'prop-crate.glb',
+  Bin: 'prop-bin.glb', Bench: 'prop-bench.glb', PathLight: 'prop-pathlight.glb', StreetLight: 'prop-streetlight.glb',
+  TrafficLight: 'prop-trafficlight.glb',
 };
+// Files holding several kinds, one per top node (already at board scale): Billboard1…3,
+// Poster1…3, Roof_* (rooftop clutter).
+const LIFE_SETS = ['prop-billboards.glb', 'prop-rooftops.glb'];
 // How each is fitted at run time (board units): length along its facing, height, or footprint.
 // turn: extra turn so it faces +Z.
 const LIFE_FIT = {
@@ -112,7 +117,12 @@ async function load(stage) {
   useEnv(stage, gltf);
   const lib = createLibrary(gltf);
   let life = null;
-  lib.life = () => (life ??= loadAll(LIFE_FILES).then((g) => { useEnv(stage, g); return createLifeLibrary(g); })
+  lib.life = () => (life ??= Promise.all([loadAll(LIFE_FILES), loadAll(Object.fromEntries(LIFE_SETS.map((f) => [f, f])))])
+    .then(([g, sets]) => {
+      useEnv(stage, { ...g, ...sets });
+      for (const set of Object.values(sets)) for (const part of set.scene.children) g[part.name] = { scene: part, animations: [] };
+      return createLifeLibrary(g);
+    })
     .catch((err) => { console.warn('[models] no street life:', err); return null; }));
   return lib;
 }
@@ -150,7 +160,7 @@ function createLifeLibrary(gltf) {
     const obj = new THREE.Group();
     obj.add(inner);
     obj.userData.height = fit.height;
-    inner.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = false; o.frustumCulled = false; } });
+    inner.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = false; o.frustumCulled = !o.isSkinnedMesh; o.userData.borrowed = true; } });
     let mixer = null;
     const clips = {};
     if (g.animations.length) {

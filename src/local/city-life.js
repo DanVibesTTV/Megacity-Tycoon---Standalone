@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { roadTiles, ROAD_W, PLOTS, skylinePlan, cityLevel } from './skyline-plan.js';
 import { createTraffic } from './traffic.js';
+import { createCityProps } from './city-props.js';
 
 const TOP = 0.402;          // the board's top face (as in city-skyline.js)
 const HOVER = 0.014;        // hover cars float this high
@@ -48,16 +49,16 @@ export function createCityLife(stage, { lib, seed = 7 }) {
   let animated = true, speedMul = 1, disposed = false, level = -1;
   const mixers = new Set();
 
-  const spawn = (kind) => {
+  const spawn = (kind, parent = root) => {
     const m = lib.make(kind);
     if (!m) return null;
-    root.add(m.obj);
+    parent.add(m.obj);
     if (m.mixer) mixers.add(m.mixer);
     return m;
   };
   const drop = (m) => {
     if (!m) return;
-    root.remove(m.obj);
+    m.obj.removeFromParent();
     if (m.mixer) { m.mixer.stopAllAction(); mixers.delete(m.mixer); }
   };
 
@@ -196,6 +197,8 @@ export function createCityLife(stage, { lib, seed = 7 }) {
       crateSpots.push({ x, z, rot: (r.alongX ? 0 : Math.PI / 2) + (r2() - 0.5) * 0.4, n: 1 + Math.floor(r2() * 3) });
     }
   }
+  const props = createCityProps(stage, { spawn, drop, top: TOP, seed: seed + 4,
+    busy: [...PIECES.map((p) => ({ x: p.x, z: p.z, r: 0.3 })), ...crateSpots.map((c) => ({ x: c.x, z: c.z, r: 0.1 }))] });
   let crates = [];
   function setCrates(lvl) {
     const n = Math.min(crateSpots.length, Math.floor(lvl * 0.8));
@@ -224,6 +227,8 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     const dt = animated ? Math.min(now - last, 250) / 1000 * speedMul : 0;
     last = now;
     clock += dt;
+    props.work();
+    props.tick(clock, animated);
     if (dt > 0) {
       traffic.step(dt);
       placePeople(dt);
@@ -247,9 +252,11 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     sync(game) {
       if (disposed) return;
       const lvl = cityLevel(game);
+      const built = new Set(skylinePlan(game).map((t) => t.plot));
+      props.sync(lvl, built); // also catches towers rebuilt taller
+      if (!animated) { props.work(true); frame(); stage.invalidate?.(); }
       if (lvl === level) return;
       level = lvl;
-      const built = new Set(skylinePlan(game).map((t) => t.plot));
       setCars(lvl ? Math.min(12, 1 + Math.floor(lvl * 0.6)) : 0);
       setPeople(lvl ? Math.min(10, 2 + Math.floor(lvl / 2)) : 0);
       setPieces(lvl);
@@ -263,13 +270,16 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     setAnimated(on) { animated = !!on; if (animated) loop(); else { frame(); stage.invalidate?.(); } },
     // Moves everything on by `sec` seconds at once (screenshots, tests).
     advance(sec) {
+      props.work(true);
       for (let t = 0; t < sec; t += 1 / 30) { traffic.step(1 / 30); placePeople(1 / 30); for (const m of mixers) m.update(1 / 30); clock += 1 / 30; }
       placeCars(clock);
+      props.tick(clock, animated);
       stage.invalidate?.();
     },
     setSpeed(mul) { speedMul = Math.max(0.25, Math.min(4, +mul || 1)); },
     dispose() {
       disposed = true;
+      props.dispose();
       for (const o of [...root.children]) root.remove(o);
       for (const m of mixers) m.stopAllAction();
       mixers.clear();

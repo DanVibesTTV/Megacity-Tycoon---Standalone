@@ -172,7 +172,7 @@ async function maskFromBase(doc, mat, test) {
   mat.setEmissiveTexture(mask).setEmissiveFactor([1, 1, 1]).setName('PLAYER_GLOW').setExtras({ playerGlow: true, masked: true });
 }
 
-async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinMeshes = false, heavy = Infinity, skinned = false } = {}) {
+async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinMeshes = false, heavy = Infinity, skinned = false, keepAttributes = false } = {}) {
   // Very dense parts are often flat-shaded (a vertex per face corner), which the simplifier
   // can't reduce: drop their normals so they weld, and recompute them afterwards.
   const dense = new Set();
@@ -180,7 +180,7 @@ async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinM
     const tris = (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION').getCount()) / 3;
     if (tris > heavy && !prim.getAttribute('JOINTS_0')) { prim.setAttribute('NORMAL', null); dense.add(prim); }
   }
-  const steps = [dedup(), prune(), resample(), weld()];
+  const steps = [dedup(), prune({ keepAttributes }), resample(), weld()];
   if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error }));
   if (dense.size) steps.push(normals({ overwrite: false }), weld());
   if (joinMeshes) steps.push(join({ keepNamed: false }));
@@ -195,14 +195,14 @@ async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinM
       compactPrimitive(prim);
     }
   });
-  steps.push(prune(), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }));
+  steps.push(prune({ keepAttributes }), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }));
   await doc.transform(...steps);
   doc.createExtension(EXTTextureWebP).setRequired(true);
   // Unused texture coordinate sets, and tangents (normal maps work without them in three.js and Godot)
   for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
     for (const sem of ['TEXCOORD_1', 'TEXCOORD_2', 'TEXCOORD_3', 'TANGENT']) if (prim.getAttribute(sem)) prim.setAttribute(sem, null);
   }
-  await doc.transform(prune());
+  await doc.transform(prune({ keepAttributes }));
   const bytes = await io.writeBinary(doc);
   fs.writeFileSync(path.join(OUT, file), bytes);
   console.log(`${file}: ${(bytes.length / 1024 / 1024).toFixed(2)} MB`);
@@ -711,6 +711,32 @@ const WALK_BONES = {
   cc: { thighL: 'L_Thigh', thighR: 'R_Thigh', calfL: 'L_Calf', calfR: 'R_Calf', footL: 'L_Foot', footR: 'R_Foot',
     armL: 'L_Upperarm', armR: 'R_Upperarm', foreL: 'L_Forearm', foreR: 'R_Forearm', spine: 'Spine01', prefix: 'CC_Base_' },
 };
+// An animation `name` rotating bones over `times` (seconds): moves = [bone, world axis, angle(phase)].
+function poseClip(doc, name, bone, moves, times, T) {
+  const anim = doc.createAnimation(name);
+  const buffer = doc.getRoot().listBuffers()[0];
+  const input = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(times)).setBuffer(buffer);
+  const byBone = new Map();
+  for (const [k, axis, fn] of moves) { const n = bone(k); if (!byBone.has(n)) byBone.set(n, []); byBone.get(n).push([axis, fn]); }
+  for (const [n, list] of byBone) {
+    const wq = new THREE.Quaternion();
+    worldOf(n).decompose(new THREE.Vector3(), wq, new THREE.Vector3());
+    const inv = wq.clone().invert();
+    const rest = new THREE.Quaternion(...n.getRotation());
+    const out = [];
+    for (const t of times) {
+      // world-space rotations applied in the bone's local frame: rest · (inv · R_world · w)
+      const R = new THREE.Quaternion();
+      for (const [axis, fn] of list) R.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, fn((t / T) * Math.PI * 2)));
+      const local = inv.clone().multiply(R).multiply(wq);
+      const q = rest.clone().multiply(local);
+      out.push(q.x, q.y, q.z, q.w);
+    }
+    const output = doc.createAccessor().setType('VEC4').setArray(new Float32Array(out)).setBuffer(buffer);
+    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+    anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(n).setTargetPath('rotation').setSampler(sampler));
+  }
+}
 function addWalk(doc, rig) {
   const B = WALK_BONES[rig];
   const scene = doc.getRoot().listScenes()[0];
@@ -738,28 +764,18 @@ function addWalk(doc, rig) {
     ['spine', left, () => deg(4)],
   ];
   if (B.tpose) moves.push(['armL', fwd, () => -deg(72)], ['armR', fwd, () => deg(72)]);
-  const anim = doc.createAnimation('walk');
-  const buffer = doc.getRoot().listBuffers()[0];
-  const input = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(times)).setBuffer(buffer);
-  const byBone = new Map();
-  for (const [k, axis, fn] of moves) { const n = bone(k); if (!byBone.has(n)) byBone.set(n, []); byBone.get(n).push([axis, fn]); }
-  for (const [n, list] of byBone) {
-    const wq = new THREE.Quaternion();
-    worldOf(n).decompose(new THREE.Vector3(), wq, new THREE.Vector3());
-    const inv = wq.clone().invert();
-    const rest = new THREE.Quaternion(...n.getRotation());
-    const out = [];
-    for (const t of times) {
-      // world-space rotations applied in the bone's local frame: rest · (inv · R_world · w)
-      const R = new THREE.Quaternion();
-      for (const [axis, fn] of list) R.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, fn((t / T) * Math.PI * 2)));
-      const local = inv.clone().multiply(R).multiply(wq);
-      const q = rest.clone().multiply(local);
-      out.push(q.x, q.y, q.z, q.w);
-    }
-    const output = doc.createAccessor().setType('VEC4').setArray(new Float32Array(out)).setBuffer(buffer);
-    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
-    anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(n).setTargetPath('rotation').setSampler(sampler));
+  poseClip(doc, 'walk', bone, moves, times, T);
+  // 'sit' (people only): thighs level, shins down, hands in the lap. The game lowers the body
+  // onto the bench (the hips don't move here).
+  if (B.tpose) {
+    poseClip(doc, 'sit', bone, [
+      ['thighL', left, () => -deg(86)], ['thighR', left, () => -deg(86)],
+      ['calfL', left, () => deg(86)], ['calfR', left, () => deg(86)],
+      ['armL', left, () => -deg(14)], ['armR', left, () => -deg(14)],
+      ['foreL', left, () => -deg(55)], ['foreR', left, () => -deg(55)],
+      ['spine', left, () => -deg(4)],
+      ['armL', fwd, () => -deg(76)], ['armR', fwd, () => deg(76)],
+    ], [0, 1], 1);
   }
   return Math.atan2(fwd.x, fwd.z);
 }
@@ -800,9 +816,148 @@ async function buildPump() {
   copyLicense(folder, folder);
 }
 
+// ── 14. Street furniture: bins, benches, path lights, streetlights, traffic lights ──
+// Static, centred, standing on y = 0, scaled so `fit` = [axis, board units]; facing +Z.
+const PROPS = {
+  Bin: { folder: 'sci-fi_trash_bin_dispos_systems', out: 'prop-bin.glb', fit: ['y', 0.045], ratio: 0.3 },
+  Bench: { folder: 'future_bench', out: 'prop-bench.glb', fit: ['x', 0.085], ratio: 1 },
+  PathLight: { folder: 'sci-fi_path_light_pole_low_poly', out: 'prop-pathlight.glb', fit: ['y', 0.03], ratio: 1 },
+  StreetLight: { folder: 'streetlight_sci_fi', out: 'prop-streetlight.glb', fit: ['y', 0.19], ratio: 0.02, heavy: 1500 },
+  TrafficLight: { folder: 'kawaii_traffic_light', out: 'prop-trafficlight.glb', fit: ['x', 0.13], drop: /^Wires$/, ratio: 0.1, heavy: 1500 },
+};
+async function buildProp(kind) {
+  const p = PROPS[kind];
+  const doc = await io.read(path.join(SRC, p.folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  const scene = doc.getRoot().listScenes()[0];
+  if (p.drop) {
+    const named = (n) => [n, ...ancestors(n)].some((a) => p.drop.test(a.getName()));
+    for (const n of walk(scene).filter((x) => x.getMesh() && named(x))) n.setMesh(null);
+  }
+  bakeTransforms(doc);
+  const g = regroup(doc, { [kind]: () => true });
+  const box = boundsOf([g[kind]]);
+  const [axis, size] = p.fit;
+  placePart(g[kind], size / box.getSize(new THREE.Vector3())[axis]);
+  g[kind].setExtras({ ...g[kind].getExtras(), kind, credit: p.folder });
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  await finish(doc, p.out, { size: 512, ratio: p.ratio, error: 0.01, heavy: p.heavy ?? Infinity, joinMeshes: true });
+  copyLicense(p.folder, p.folder);
+}
+const buildProps = async () => { for (const k of Object.keys(PROPS)) await buildProp(k); };
+
+// ── 15. Billboards (Talionis): three big boards on stands, three small posters ──
+// The shipped ads are not used: each board's display faces become their own primitive with a
+// plain material named SCREEN and texture coordinates 0…1 across the display (the game shows
+// the streamer's emotes there, with a glitch shader: src/local/billboard-screen.js). The frames
+// lose their texture (it holds the ads) and become plain dark metal.
+async function buildBillboards() {
+  const folder = 'talionis_-_billboards';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  bakeTransforms(doc);
+  const scene = doc.getRoot().listScenes()[0];
+  const nodes = walk(scene).filter((n) => n.getMesh());
+  const boxes = nodes.map((n) => boundsOf([n]));
+  const big = nodes.filter((n, i) => boxes[i].getSize(new THREE.Vector3()).y > 0.3).sort((a, b) => boundsOf([a]).min.x - boundsOf([b]).min.x);
+  const small = nodes.filter((n) => !big.includes(n)).sort((a, b) => boundsOf([a]).min.x - boundsOf([b]).min.x);
+  const names = new Map([...big.map((n, i) => [n, `Billboard${i + 1}`]), ...small.map((n, i) => [n, `Poster${i + 1}`])]);
+  const frame = doc.getRoot().listMaterials().find((m) => m.getName() === 'Poster');
+  frame.setBaseColorTexture(null).setEmissiveTexture(null).setNormalTexture(null).setMetallicRoughnessTexture(null)
+    .setBaseColorFactor([0.16, 0.17, 0.2, 1]).setEmissiveFactor([0, 0, 0]).setMetallicFactor(0.7).setRoughnessFactor(0.45);
+  const screen = doc.createMaterial('SCREEN').setBaseColorFactor([0, 0, 0, 1]).setEmissiveFactor([1, 1, 1]).setMetallicFactor(0).setRoughnessFactor(0.6);
+  const buffer = doc.getRoot().listBuffers()[0];
+  for (const n of nodes) {
+    const mesh = n.getMesh();
+    const prim = mesh.listPrimitives()[0];
+    const pos = prim.getAttribute('POSITION').getArray();
+    const idx = Array.from(prim.getIndices()?.getArray() ?? pos.map((_, i) => i).filter((i) => i < pos.length / 3));
+    // display faces: flat triangles facing ±Z; per side the plane (z) with the most area
+    const groups = new Map();
+    const v = (k) => new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = v(idx[t]), b = v(idx[t + 1]), c = v(idx[t + 2]);
+      const nrm = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a));
+      const area = nrm.length() / 2;
+      nrm.normalize();
+      if (Math.abs(nrm.z) < 0.99) continue;
+      const key = `${nrm.z > 0 ? '+' : '-'}${a.z.toFixed(3)}`;
+      if (Math.abs(a.z - b.z) > 1e-3 || Math.abs(a.z - c.z) > 1e-3) continue;
+      const gr = groups.get(key) ?? { side: Math.sign(nrm.z), area: 0, tris: [] };
+      gr.area += area; gr.tris.push(t);
+      groups.set(key, gr);
+    }
+    const best = (side) => [...groups.values()].filter((gr) => gr.side === side).sort((a, b) => b.area - a.area)[0];
+    const front = best(1), back = best(-1);
+    const sides = [front];
+    if (back && back.area > front.area * 0.5) sides.push(back);
+    const taken = new Set(sides.flatMap((s) => s.tris));
+    const out = [], uv = [], nr = [];
+    for (const s of sides) {
+      const b = new THREE.Box3();
+      for (const t of s.tris) for (let k = 0; k < 3; k++) b.expandByPoint(v(idx[t + k]));
+      for (const t of s.tris) {
+        const order = s.side > 0 ? [0, 1, 2] : [0, 1, 2];
+        for (const k of order) {
+          const p = v(idx[t + k]);
+          out.push(p.x, p.y, p.z + s.side * 0.0005);
+          const u = (p.x - b.min.x) / (b.max.x - b.min.x);
+          uv.push(s.side > 0 ? u : 1 - u, 1 - (p.y - b.min.y) / (b.max.y - b.min.y));
+          nr.push(0, 0, s.side);
+        }
+      }
+    }
+    const rest = [];
+    for (let t = 0; t < idx.length; t += 3) if (!taken.has(t)) rest.push(idx[t], idx[t + 1], idx[t + 2]);
+    prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(rest)).setBuffer(buffer));
+    const sp = doc.createPrimitive().setMaterial(screen)
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(out)).setBuffer(buffer))
+      .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(nr)).setBuffer(buffer))
+      .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(uv)).setBuffer(buffer));
+    mesh.addPrimitive(sp);
+    console.log(names.get(n), 'screen sides', sides.map((s) => `${s.side > 0 ? '+' : '-'}z ${s.area.toFixed(3)} (${s.tris.length})`).join(', '));
+  }
+  const g = regroup(doc, Object.fromEntries([...names.values()].map((k) => [k, (n) => names.get(n) === k])));
+  // one scale for all: the big boards stand ≈ 0.15 (4 m) tall
+  for (const [kind, node] of Object.entries(g)) { placePart(node, 0.38); node.setExtras({ ...node.getExtras(), kind, credit: folder }); }
+  await finish(doc, 'prop-billboards.glb', { size: 64, ratio: 1, keepAttributes: true }); // the screens' uv (no texture yet)
+  copyLicense(folder, 'talionis-billboards');
+}
+
+// ── 16. Rooftop clutter (SCI-FI Rooftops): antennas, water tanks, vents, little structures ──
+// A pick of the smaller pieces, each centred and standing on y = 0, all at one scale. The game
+// sets them on the flat roofs of the plaza's buildings (src/local/city-life.js).
+const ROOF_PIECES = ['ANT_1_1', 'ANT_1_5', 'ANT_1_10', 'ANT_2_13', 'ANT_3_8', 'WT_1', 'WT_2', 'WT_3', 'Vents_1', 'ST_1', 'STC_2', 'STC_3'];
+async function buildRooftops() {
+  const folder = 'sci-fi_rooftops';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  const scene = doc.getRoot().listScenes()[0];
+  const top = walk(scene).find((n) => n.getName() === 'GLTF_SceneRootNode').listChildren();
+  const pieceOf = new Map();
+  for (const n of top) {
+    const base = n.getName().split(/[./]Control/)[0];
+    if (!ROOF_PIECES.includes(base)) continue;
+    n.traverse((x) => { if (x.getMesh()) pieceOf.set(x, `Roof_${base}`); });
+  }
+  bakeTransforms(doc);
+  const g = regroup(doc, Object.fromEntries(ROOF_PIECES.map((k) => [`Roof_${k}`, (n) => pieceOf.get(n) === `Roof_${k}`])));
+  for (const [kind, node] of Object.entries(g)) { placePart(node, 0.022); node.setExtras({ ...node.getExtras(), kind, credit: folder }); }
+  // The pack ships no textures: plain painted metal and darker fittings.
+  for (const m of doc.getRoot().listMaterials()) {
+    m.setExtension('KHR_materials_emissive_strength', null);
+    const dark = m.getName() !== 'material_0';
+    m.setBaseColorTexture(null).setBaseColorFactor(dark ? [0.14, 0.15, 0.17, 1] : [0.3, 0.31, 0.34, 1]).setMetallicFactor(0.6).setRoughnessFactor(0.55);
+  }
+  await finish(doc, 'prop-rooftops.glb', { size: 512, ratio: 0.02, error: 0.02, heavy: 1200, joinMeshes: true });
+  copyLicense(folder, 'sci-fi-rooftops');
+}
+
 const only = process.argv[3]?.split(',');
 const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock,
-  hongkong: buildHongKong, vehicles: buildVehicles, people: buildPeople, pump: buildPump };
+  hongkong: buildHongKong, vehicles: buildVehicles, people: buildPeople, pump: buildPump,
+  props: buildProps, billboards: buildBillboards, rooftops: buildRooftops };
+for (const k of Object.keys(PROPS)) jobs[`prop:${k}`] = () => buildProp(k);
 for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
 for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);
 for (const [name, job] of Object.entries(jobs)) if (only ? only.includes(name) : !name.includes(':')) await job();
