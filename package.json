@@ -15,7 +15,8 @@
     "dist:steam": "electron-builder --dir --publish never -c.extraMetadata.distribution=steam",
     "release:notes": "node tools/release-notes.mjs",
     "models": "node tools/models/build-models.mjs",
-    "music": "node tools/music/build-music.mjs"
+    "music": "node tools/music/build-music.mjs",
+    "relay": "node tools/relay/relay-server.mjs"
   },
   "engines": {
     "node": ">=22"
