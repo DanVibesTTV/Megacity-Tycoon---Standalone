@@ -37,7 +37,7 @@ function lumiaApiLine(s) {
 function pluginLine(s) {
   const p = s.lumia.plugin;
   if (p.state === 'found') return `${dot('ok')}Stream Board Games plugin found${p.version ? ` (v${esc(p.version)})` : ''}`;
-  if (p.state === 'missing') return `${dot('bad')}Plugin not found. Install <b>Stream Board Games</b> from the Lumia marketplace and keep it on.`;
+  if (p.state === 'missing') return `${dot('bad')}Plugin not found${p.detail ? ` (${esc(p.detail)})` : ''}. In Lumia, install <b>Stream Board Games</b> and turn it on; its port must match the Plugin port under Advanced. Checked again every 10 seconds.`;
   return `${dot('wait')}Looking for the plugin…`;
 }
 

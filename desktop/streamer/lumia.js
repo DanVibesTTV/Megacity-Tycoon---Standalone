@@ -54,9 +54,9 @@ export class LumiaPlugin extends Emitter {
       this.downUntil = 0;
       this.#set('found', body.version ?? null);
       return true;
-    } catch {
+    } catch (err) {
       this.downUntil = this.now() + this.retryMs;
-      this.#set('missing', null, `nothing answers on port ${this.port}`);
+      this.#set('missing', null, why(err, this.port));
       return false;
     }
   }
@@ -74,12 +74,21 @@ export class LumiaPlugin extends Emitter {
       if (!res.ok) return false;
       if (!this.found) this.check();
       return true;
-    } catch {
+    } catch (err) {
       this.downUntil = this.now() + this.retryMs;
-      this.#set('missing', null, `nothing answers on port ${this.port}`);
+      this.#set('missing', null, why(err, this.port));
       return false;
     }
   }
+}
+
+// A short reason the plugin could not be reached, for the Streamer Mode tab.
+function why(err, port) {
+  const code = err?.cause?.code ?? err?.code ?? '';
+  if (code === 'ECONNREFUSED') return `nothing is listening on port ${port}`;
+  if (err?.name === 'TimeoutError' || err?.name === 'AbortError') return `port ${port} did not answer in time`;
+  if (/^HTTP \d+/.test(err?.message ?? '')) return `port ${port} answered ${err.message}, but not as the plugin`;
+  return `port ${port}: ${code || err?.message || 'no answer'}`;
 }
 
 // ── Lumia's API (needs the API key) ──
