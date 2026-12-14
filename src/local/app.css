@@ -11,6 +11,12 @@ button:disabled { cursor: default; }
 
 /* ── menu ── */
 #menu, #winner { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; padding: 24px; }
+/* Loading screen at match start (models read and pre-cached on the GPU). Opaque: it hides the
+   one warm-up frame. */
+#loading { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: #0d0a14; }
+#loading div { display: grid; gap: 14px; justify-items: center; font-size: calc(18px * var(--ui-scale, 1)); color: var(--dim); }
+#loading span { width: calc(260px * var(--ui-scale, 1)); height: 4px; border-radius: 2px; background: #231c31; overflow: hidden; }
+#loading i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--neon-a), var(--neon-b)); transition: width .2s; }
 #winner { background: rgba(10, 8, 16, .55); backdrop-filter: blur(3px); z-index: 20; }
 .menu-card { width: min(720px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 28px 32px;
   box-shadow: 0 20px 60px rgba(0,0,0,.5); }

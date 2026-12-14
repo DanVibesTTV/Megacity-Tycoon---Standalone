@@ -6,6 +6,10 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Smoother matches on slower PCs:** the city's models are read while you are on the main menu,
+  and a short **Building the city…** screen at the start of a match prepares every building,
+  vehicle and person on the graphics card. Before, each of them did that the first time it
+  appeared, which made the game freeze for a moment mid-match.
 - **FPS counter:** press **F3** (or tick **Settings → FPS counter**) for a small read-out in the
   top-left corner: frames per second, average and worst frame time, and how much the board has to
   draw. It shows "idle" while nothing on the board moves. Press **F3** again to hide it.

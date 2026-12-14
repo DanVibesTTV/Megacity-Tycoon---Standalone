@@ -20,6 +20,8 @@
 //   models.landmark(…) also gives the Hong Kong blocks (HK1 … HK6) and the filling station (CityPump)
 //   models.life()             → Promise of the street-life library (cars, people, set pieces, crates),
 //                               loaded on demand: { make(kind) → { obj, mixer, clips } } (city-life.js)
+//   models.warmUp(lifeLib)    → Promise: pre-caches every model on the GPU once (loading screen)
+//   prefetchModels()          → starts reading the model files early (main menu); modelProgress()
 //   models.setAmbient(on)     → idle animations (pawns breathing, drone rotors) while board animations are on
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version); the renderer only gets
@@ -75,6 +77,23 @@ const GLOW = { pawn: 2.2, truck: 1.8, drone: 0.9, train: 1.6, apt: 0.9, city: 1.
 const TINT = 0.5;
 
 let loading = null;
+let fetched = null;
+// Files fetched and parsed so far, for the loading screen.
+const progress = { done: 0, total: 0 };
+export const modelProgress = () => ({ ...progress });
+
+// Starts fetching and parsing every model file (board models and street life) without waiting
+// for a match: called while the main menu is up, so a match starts with them ready. Needs no
+// stage; the GPU part happens in warmUp() once the match's stage exists.
+export function prefetchModels() {
+  if (fetched) return fetched;
+  const sets = Object.fromEntries(LIFE_SETS.map((f) => [f, f]));
+  progress.total = Object.keys(FILES).length + Object.keys(LIFE_FILES).length + LIFE_SETS.length;
+  fetched = { main: loadAll(FILES), life: Promise.all([loadAll(LIFE_FILES), loadAll(sets)]) };
+  fetched.main.catch(() => {}); // reported by loadModels / life()
+  fetched.life.catch(() => {});
+  return fetched;
+}
 
 export function loadModels(stage) {
   loading ??= load(stage).catch((err) => {
@@ -86,7 +105,11 @@ export function loadModels(stage) {
 
 async function loadAll(files) {
   const loader = new GLTFLoader();
-  const entries = await Promise.all(Object.entries(files).map(async ([k, f]) => [k, await loader.loadAsync(new URL(f, BASE).href)]));
+  const entries = await Promise.all(Object.entries(files).map(async ([k, f]) => {
+    const g = await loader.loadAsync(new URL(f, BASE).href);
+    progress.done++;
+    return [k, g];
+  }));
   return Object.fromEntries(entries);
 }
 
@@ -113,18 +136,58 @@ function useEnv(stage, gltf) {
 }
 
 async function load(stage) {
-  const gltf = await loadAll(FILES);
+  const { main, life: lifeFiles } = prefetchModels();
+  const gltf = await main;
   useEnv(stage, gltf);
   const lib = createLibrary(gltf);
   let life = null;
-  lib.life = () => (life ??= Promise.all([loadAll(LIFE_FILES), loadAll(Object.fromEntries(LIFE_SETS.map((f) => [f, f])))])
+  lib.life = () => (life ??= lifeFiles
     .then(([g, sets]) => {
       useEnv(stage, { ...g, ...sets });
       for (const set of Object.values(sets)) for (const part of set.scene.children) g[part.name] = { scene: part, animations: [] };
       return createLifeLibrary(g);
     })
     .catch((err) => { console.warn('[models] no street life:', err); return null; }));
+  let warmed = null;
+  lib.warmUp = (lifeLib) => (warmed ??= warmUp(stage, gltf, lib, lifeLib));
   return lib;
+}
+
+// Pre-caching: a copy of every model (and one of each tinted / hue-shifted variant) is put in the
+// scene once, its shaders compiled and its textures and meshes sent to the graphics card, then
+// taken out again. Without it each building, car or person does this the first time it shows up
+// mid-game, which freezes the game for a moment on slower PCs. Run once, behind the loading
+// screen, after every light of the match is in the scene (shader programs depend on the lights).
+// The copies share geometry and materials with the sources, so nothing is disposed afterwards:
+// the uploaded data and compiled programs stay for the whole session.
+async function warmUp(stage, gltf, lib, lifeLib) {
+  const group = new THREE.Group();
+  group.name = 'warm-up';
+  const add = (o) => { if (o) group.add(o); };
+  for (const g of Object.values(gltf)) add(cloneSkinned(g.scene));
+  const color = '#ffffff';
+  try {
+    add(lib.pawn(color)?.body);
+    for (const t of ['food', 'cyber', 'transit']) add(lib.vehicle(t, color));
+    for (let k = 0; k < 4; k++) add(lib.aptLevel(k, color, k));
+    add(lib.landmark('CityTower', color));
+  } catch (err) { console.warn('[models] warm-up sample failed', err); }
+  for (const parts of Object.values(lib.snapKit?.pieces ?? {})) for (const p of parts[0] ?? []) add(new THREE.Mesh(p.geometry, p.material));
+  if (lifeLib) for (const kind of lifeLib.kinds) { try { add(lifeLib.make(kind)?.obj); } catch { /* skip that one */ } }
+  group.traverse((o) => { o.frustumCulled = false; });
+  const { renderer, scene, camera } = stage;
+  scene.add(group);
+  try {
+    // Compiles in parallel where the driver can (KHR_parallel_shader_compile), without blocking.
+    if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
+    // One real frame uploads the meshes and textures. The loading screen covers it.
+    renderer.render(scene, camera);
+  } catch (err) {
+    console.warn('[models] warm-up failed', err);
+  } finally {
+    scene.remove(group);
+    stage.invalidate();
+  }
 }
 
 // Street-life models, each fitted to its size and facing +Z: make(kind) → { obj, mixer, clips }
