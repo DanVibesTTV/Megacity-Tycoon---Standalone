@@ -98,7 +98,7 @@ code-signed yet; electron-updater installs unsigned updates fine, but SmartScree
 
 ### Display settings
 
-Open them with **Settings** (main menu or the game panel) or **F10**. **Alt+Enter** or **F11** switches between fullscreen and windowed.
+Open them with **Settings** (main menu or the game panel) or **F10**. The window has tabs: **Display**, **Graphics**, **Audio** and **Game** (updates, feedback, keys); **Ctrl+Tab** switches tabs. **Alt+Enter** or **F11** switches between fullscreen and windowed.
 
 | Setting | Desktop app | Browser tab |
 |---|---|---|
