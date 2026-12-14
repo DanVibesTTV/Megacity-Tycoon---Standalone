@@ -100,3 +100,36 @@
 #fps-meter.fps-good b { color: #4ade80; }
 #fps-meter.fps-ok b { color: #facc15; }
 #fps-meter.fps-bad b { color: #f87171; }
+
+/* Streamer Mode tab (src/streamer/streamer-tab.js) */
+.streamer-section.off { opacity: .55; }
+.settings-row input[type=text], .settings-row input[type=number], .settings-row input[type=password] {
+  font: inherit; color: #efeaf7; background: #120e1b; border: 1px solid #2e2640; border-radius: 10px; padding: 8px 10px; width: 100%; box-sizing: border-box;
+}
+.streamer-key { display: flex; gap: 6px; align-items: center; }
+.streamer-secret { position: relative; flex: 1; display: flex; }
+.streamer-secret input { padding-right: 40px !important; font-family: "Cascadia Mono", Consolas, monospace !important; font-size: 14px !important; }
+.settings-card .streamer-eye {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 6px; border: 0; background: none;
+  color: #a59cb8; display: grid; place-items: center;
+}
+.settings-card .streamer-eye:hover:not(:disabled) { color: #efeaf7; }
+.settings-card .streamer-eye[aria-pressed=true] { color: #e879f9; }
+.streamer-buttons { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.streamer-login { display: inline-flex; align-items: center; font-weight: 600; margin-right: 6px; }
+.settings-card button.streamer-twitch { background: #9146ff; border-color: #9146ff; color: #fff; font-weight: 600; }
+.streamer-code { display: flex; flex-direction: column; gap: 6px; }
+.streamer-code-value { font-family: "Cascadia Mono", Consolas, monospace; font-size: 24px; letter-spacing: 3px; color: #22d3ee; }
+.streamer-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; background: #6b6380; }
+.streamer-dot.ok { background: #4ade80; }
+.streamer-dot.wait { background: #facc15; }
+.streamer-dot.bad { background: #f87171; }
+.streamer-warn { color: #fca5a5; }
+.streamer-ok { color: #86efac; }
+.streamer-routes { margin-top: 16px; }
+.streamer-advanced { margin-top: 18px; color: #a59cb8; }
+.streamer-advanced summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: #22d3ee; }
+.settings-row small { color: #a59cb8; font-weight: normal; }
+.settings-card.settings-wide { width: 720px; }
+.settings-wide .settings-pane { height: 400px; }
+.streamer-section .settings-row > button { justify-self: start; }

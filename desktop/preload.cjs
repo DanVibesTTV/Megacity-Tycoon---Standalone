@@ -20,4 +20,19 @@ contextBridge.exposeInMainWorld('megacityDesktop', {
     install: () => ipcRenderer.invoke('update:install'),
     onChange: (fn) => { ipcRenderer.on('update:changed', (_e, info) => fn(info)); },
   },
+  // Streamer Mode (desktop/streamer/service.js). The answers never carry the Lumia key or a Twitch
+  // token; revealLumiaKey() is only called when the player clicks the eye icon.
+  streamer: {
+    get: () => ipcRenderer.invoke('streamer:get'),
+    set: (patch) => ipcRenderer.invoke('streamer:set', patch),
+    setLumiaKey: (key) => ipcRenderer.invoke('streamer:lumia-key', key),
+    revealLumiaKey: () => ipcRenderer.invoke('streamer:lumia-key-reveal'),
+    testLumia: () => ipcRenderer.invoke('streamer:lumia-test'),
+    twitchLogin: (which) => ipcRenderer.invoke('streamer:twitch-login', which),
+    twitchCancel: (which) => ipcRenderer.invoke('streamer:twitch-cancel', which),
+    twitchLogout: (which) => ipcRenderer.invoke('streamer:twitch-logout', which),
+    alert: (msg) => ipcRenderer.invoke('streamer:alert', msg),
+    predict: (msg) => ipcRenderer.invoke('streamer:predict', msg),
+    onChange: (fn) => { ipcRenderer.on('streamer:changed', (_e, state) => fn(state)); },
+  },
 });

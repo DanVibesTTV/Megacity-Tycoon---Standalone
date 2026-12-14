@@ -19,8 +19,14 @@ The sync looks at upstream commits after it that touch:
 
 Rule, balance, rulebook, board, card and renderer changes, and their tests.
 
-Skipped as Twitch-only: chat commands, `core/session.js`, `games/megacity/alerts.js`,
-`bridges/`, the companion app, overlay and streamer-tool integrations.
+Skipped as Twitch-only: chat commands, `core/session.js`, `bridges/`, the companion app, overlay
+and streamer-tool integrations.
+
+Streamer Mode is standalone (`src/streamer/`, `desktop/streamer/`, docs/streamer-mode.md). When
+upstream adds or changes a Megacity alert in `games/megacity/alerts.js` or `core/alert-list.js`,
+bring the change into `src/streamer/alerts.js` (same keys and variables, so the Lumia plugin keeps
+working). Changes to the companion app's `app/twitch.mjs` login/prediction code may be worth
+porting into `desktop/streamer/twitch.js`; never port chat reading or chat commands.
 
 ## Local rules that win over upstream
 

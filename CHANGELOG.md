@@ -6,6 +6,12 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Streamer Mode** (optional, off by default): **Settings → Streamer Mode**. Takeovers,
+  bankruptcies, the Backer Wheel, City Council events, trades and the winner become **Lumia Stream
+  alerts** through the Stream Board Games plugin, and viewers can bet on the winner in a **"Who
+  wins?" Twitch prediction** with the players' names. No Lumia? Log in with Twitch (and an
+  optional bot account) and the game runs the prediction and posts in chat itself. The Lumia API
+  key is hidden like a password (click the eye to see it) and stored encrypted.
 - **Settings in tabs:** the settings window is split into **Display**, **Graphics**, **Audio** and
   **Game** (updates, feedback and the keyboard keys). It opens on the tab you used last;
   **Ctrl+Tab** switches tabs.
