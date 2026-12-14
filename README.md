@@ -106,11 +106,12 @@ Open them with **Settings** (main menu or the game panel) or **F10**. **Alt+Ente
 | Resolution | Windowed: the window size. Borderless/Fullscreen: the render resolution, scaled to fill the screen | Render resolution only |
 | Interface size | Automatic (keeps menus the same share of the screen) or 75–200% | same |
 | Frame rate limit | 30–240 FPS or unlimited | same |
+| FPS counter | Top-left read-out of FPS, frame time, render time, draw calls and triangles; **F3** toggles it, saved at once | same |
 | Effects volume, Mute | 0–100% and a mute box, saved at once (no Apply) | same |
 
 After a window mode or resolution change the game asks to keep it and goes back after 15 seconds
 without an answer. Settings are saved in `settings.json` in the app-data folder (desktop) or in
-localStorage (browser). The keys are plain (`windowMode`, `resolution`, `uiScale`, `fpsCap`, `sfxVolume` as 0–1, `muted`) so a
+localStorage (browser). The keys are plain (`windowMode`, `resolution`, `uiScale`, `fpsCap`, `showFps`, `sfxVolume` as 0–1, `muted`) so a
 later engine port can read the same file.
 
 On Windows and Linux, switching to or from Borderless reopens the window, because a window's frame

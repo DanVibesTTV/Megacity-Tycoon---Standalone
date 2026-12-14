@@ -38,6 +38,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   boardFx: true,
   // Speed of the vehicles on the property networks, as a multiplier (1 = normal).
   trafficSpeed: 1,
+  // Small frames-per-second counter in a corner of the screen (F3 toggles it).
+  showFps: false,
 });
 
 export const TRAFFIC_SPEED = { min: 0.25, max: 4, step: 0.25 };
@@ -57,6 +59,7 @@ export function sanitizeSettings(raw) {
   if (Number.isFinite(raw.musicVolume)) s.musicVolume = Math.round(Math.min(1, Math.max(0, raw.musicVolume)) * 100) / 100;
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
   if (typeof raw.boardFx === 'boolean') s.boardFx = raw.boardFx;
+  if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
   if (Number.isFinite(raw.trafficSpeed)) {
     const v = Math.round(raw.trafficSpeed / TRAFFIC_SPEED.step) * TRAFFIC_SPEED.step;
     s.trafficSpeed = Math.min(TRAFFIC_SPEED.max, Math.max(TRAFFIC_SPEED.min, v));

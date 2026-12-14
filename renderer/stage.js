@@ -257,8 +257,11 @@ export class Stage {
         if (t >= 1) { this.anims.delete(a); a.resolve(); }
       }
       if (this.anims.size || this.dirty) {
+        const t0 = this.onRendered ? performance.now() : 0;
         this.renderer.render(this.scene, this.camera);
         this.dirty = false;
+        // Optional frame listener (the standalone's FPS counter): frame time and render cost.
+        this.onRendered?.(now, performance.now() - t0);
       }
     } catch (err) {
       console.error('[stage] render failed', err);
