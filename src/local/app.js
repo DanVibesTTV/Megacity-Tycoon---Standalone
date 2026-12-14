@@ -1,6 +1,10 @@
 // Megacity Tycoon on one PC: setup screen, the turn loop on screen, and mouse controls.
 // The rules run in Match (src/local/match.js); this file only draws and listens.
 //
+// Online (src/net/): one PC hosts and runs the game, friends join with a 6-digit code. The host's
+// loop below asks the network for joined players' picks; a joined player's PC runs clientLoop(),
+// which only shows the host's moves and sends its own picks.
+//
 // Mouse: click a highlighted board square to buy it, build on it or sell it (a small menu
 // opens when one square offers several actions), or click a button in the side panel.
 // Keyboard: 1–9 pick the numbered buttons, Space / Enter rolls or takes the only choice.
@@ -26,6 +30,8 @@ import { history, openHistory } from './history-view.js';
 import { simulateRest, hideSimulation } from './simulate-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
+import { createOnlineScreens } from '../net/online-view.js';
+import { manifest } from './match.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
 const SETUP_KEY = 'megacity.setup.v1';
@@ -100,6 +106,14 @@ function renderMenu() {
         </div>
         <p class="note">Players take turns at this screen. Click the board or the buttons on the right to play.<button class="credits-btn" title="Who made the 3D models and other parts of the game">Credits</button></p>
       </section>
+      <section class="online-entry"><h2>Online with friends</h2>
+        <div class="row-actions">
+          <button class="host-online">Host a game</button>
+          <button class="join-online">Join with a code</button>
+          <span class="grow"></span>
+        </div>
+        <p class="note">One PC hosts and runs the game; friends join with a 6-digit code.</p>
+      </section>
     </div>`;
 }
 
@@ -114,7 +128,7 @@ function wireMenu() {
   const menu = $('#menu');
   menu.addEventListener('click', (e) => {
     const t = e.target.closest('button');
-    if (!t) return;
+    if (!t || t.closest('.online')) return; // the online screens wire their own buttons
     const row = t.closest('.player-row');
     const k = row ? Number(row.dataset.k) : -1;
     if (t.classList.contains('help')) return openRules(rulesFor());
@@ -124,6 +138,8 @@ function wireMenu() {
     if (t.classList.contains('feedback')) return openFeedback();
     if (t.classList.contains('credits-btn')) return openCredits();
     if (t.classList.contains('quit')) return quitGame();
+    if (t.classList.contains('host-online')) return online.hostSetup();
+    if (t.classList.contains('join-online')) return online.joinSetup();
     if (t.dataset.mode) { setup.modeId = t.dataset.mode; saveSetup(); return renderMenu(); }
     if (t.dataset.bot != null && row) {
       const p = setup.players[k];
@@ -194,7 +210,7 @@ function continueGame(slot) {
 
 // ── The game screen ──
 
-let current = null; // { match, view, fx, turnSeat }
+let current = null; // { match, view, fx, turnSeat, net (hosting online), client (joined online) }
 let stage = null;
 let runToken = 0;
 let picker = null;   // resolves the human's pick for the current decision
@@ -210,7 +226,8 @@ function getStage() {
   return stage;
 }
 
-async function play(match) {
+// net: hosting online (OnlineHost). client: joined someone's game (OnlineClient; match is its copy).
+async function play(match, { net = null, client = null } = {}) {
   const token = ++runToken;
   if (current) quitView();
   document.body.classList.add('playing');
@@ -229,8 +246,12 @@ async function play(match) {
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
-  current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false };
+  current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false, net, client };
+  $('#btn-save').hidden = !!(net || client);   // online games aren't saved
+  $('#btn-speed').hidden = !!client;            // the host's PC plays the bots
+  if (net) wireHostEvents(token);
   logLines = [];
+  if (net) addLog(`Online game · code ${net.code.slice(0, 3)} ${net.code.slice(3)}`, 'city');
   renderLog();
   renderPlayers();
   renderDecision(null);
@@ -259,14 +280,40 @@ async function play(match) {
       here.life.sync(here.match.game);
     });
   }
-  loop(token);
+  if (client) clientLoop(token);
+  else loop(token);
+}
+
+// Hosting: joined players come and go (the side panel shows who is away), and the server
+// connection can drop (the game goes on with bots in their seats).
+function wireHostEvents(token) {
+  const { net } = current;
+  const offs = [
+    net.on('change', () => { if (token === runToken) renderPlayers(); }),
+    net.on('closed', ({ reason }) => {
+      if (token !== runToken) return;
+      toast(`Lost the connection to the server (${reason}). Bots play for your friends.`);
+      addLog('The online game lost its connection: bots play the joined seats.', 'city');
+      renderPlayers();
+    }),
+  ];
+  current.offNet = () => offs.forEach((off) => off());
+}
+
+// Is seat g played at this PC? (Hot-seat: every human. Hosting: not the joined players.
+// Joined: only our own seat.)
+function isLocal(g) {
+  if (!current || g == null) return false;
+  if (current.client) return g === current.client.seat;
+  if (current.net) return !current.net.isRemote(g);
+  return true;
 }
 
 async function loop(token) {
   const { view } = current;
   let { match } = current;
   for (;;) {
-    await whenRulesClosed(); // the game waits while the rules are open
+    if (!current.net) await whenRulesClosed(); // the game waits while the rules are open (not online)
     if (token !== runToken) return;
     const d = match.decision();
     if (!d) return finish(token);
@@ -283,7 +330,10 @@ async function loop(token) {
     renderDecision(d);
     const who = match.controllerOf(d);
     let index;
-    if (who === 'human') {
+    if (who === 'human' && current.net?.isRemote(match.deciderOf(d))) {
+      // A joined player decides: the host checks their pick (or a bot picks if they drop out).
+      index = await current.net.waitForPick(d);
+    } else if (who === 'human') {
       const enabled = match.enabledOptions(d);
       const squares = match.clickableSquares(d);
       // A single possible move (e.g. selling your only property to pay a debt) plays itself.
@@ -296,7 +346,7 @@ async function loop(token) {
       }
     } else {
       await wait(who === 'city' ? SPEEDS[speed].city : SPEEDS[speed].bot);
-      await whenRulesClosed();
+      if (!current?.net) await whenRulesClosed();
       index = match.autoChoice(d);
       if (who === 'city') addLog(`The city decides: ${match.text(d.options[index]?.label ?? '')}`, 'city');
     }
@@ -320,7 +370,62 @@ async function loop(token) {
     current.nets.sync(match.game);
     current.sky?.sync(match.game);
     current.life?.sync(match.game);
-    if (result.events.some((e) => e.type === 'round')) saves.put('auto', match.save());
+    if (!current.net && result.events.some((e) => e.type === 'round')) saves.put('auto', match.save());
+  }
+}
+
+// A joined player's game screen: shows each move the host sends, and sends this player's picks.
+// The host checks every pick; a 'nope' (out of date, not allowed) just asks again.
+async function clientLoop(token) {
+  const { client, view } = current;
+  let shownOver = false;
+  for (;;) {
+    if (token !== runToken) return;
+    const match = (current.match = client.match);
+    const d = match?.decision();
+    if (d) {
+      turnStartFx();
+      view.showDecision(d, match.game);
+      renderPlayers();
+      renderDecision(d);
+      const g = match.deciderOf(d);
+      if (match.controllerOf(d) === 'human' && g === client.seat && !client.pending) {
+        const send = (i) => { picker = null; closePopup(); view.clearDecision?.(); client.pick(i); renderDecision(d, { busy: true }); };
+        const enabled = match.enabledOptions(d);
+        const squares = match.clickableSquares(d);
+        if (enabled.length === 1 && !d.options.some((o) => o.hidden) && d.kind !== 'roll' && d.kind !== 'tradeAnswer' && squares.size <= 1) {
+          const moves = match.moves;
+          setTimeout(() => { if (token === runToken && client.match?.moves === moves && !client.pending) send(enabled[0]); }, SPEEDS[speed].auto + 500);
+        } else {
+          picker = { resolve: send, decision: d };
+        }
+      }
+    } else if (match && !shownOver) {
+      shownOver = true;
+      finish(token);
+    }
+    const msg = await client.next();
+    picker = null;
+    if (token !== runToken) return;
+    if (msg.t === 'closed') {
+      toast(msg.reason === 'kicked' ? 'The host removed you from the game.' : msg.reason === 'host left' ? 'The host closed the game.' : msg.reason === 'left' ? '' : `Disconnected: ${msg.reason}.`);
+      return toMenu();
+    }
+    if (msg.t === 'lobby') return toLobby();
+    if (msg.t === 'nope') { toast(msg.reason); continue; }
+    const m = client.match;
+    if (msg.t === 'start') { shownOver = false; current.turnSeat = null; }
+    if (msg.t === 'sync' && msg.note) addLog(msg.note, 'city');
+    for (const line of msg.log ?? []) addLog(m.text(line));
+    presenting = true;
+    if (d) renderDecision(d, { busy: true });
+    renderPlayers();
+    try { await view.present(msg.events ?? [], m.game); } catch (err) { console.error('[present]', err); }
+    presenting = false;
+    if (token !== runToken) return;
+    current.nets.sync(m.game);
+    current.sky?.sync(m.game);
+    current.life?.sync(m.game);
   }
 }
 
@@ -338,17 +443,21 @@ async function runSimulation(token) {
   view.showDecision(null, match.game);
   renderDecision(null);
   const humansPlayed = match.players.some((p) => !p.bot);
+  current.net?.setQuiet(true); // joined players get the result, not thousands of moves
   const how = await simulateRest(match, { cancelled: () => token !== runToken, humansPlayed, onSlice: renderPlayers });
   if (token !== runToken || how === 'cancelled') return;
   if (how === 'watch') {
     // Watch from where only bots were left: the same game (same dice), played out on the board.
     current.watch = true;
     current.match = match = Match.resume(before);
+    current.net?.attach(match);
   }
   const rounds = match.state.round - from;
-  addLog(how === 'watch'
+  const note = how === 'watch'
     ? 'Only bots are left: watching them play it out.'
-    : `Only bots were left: the rest was simulated (${rounds} round${rounds === 1 ? '' : 's'}).`, 'city');
+    : `Only bots were left: the rest was simulated (${rounds} round${rounds === 1 ? '' : 's'}).`;
+  addLog(note, 'city');
+  current.net?.setQuiet(false, note);
   current.turnSeat = null;
   presenting = true;
   try { await view.present([], match.game); } catch (err) { console.error('[present]', err); } // sync only
@@ -358,7 +467,7 @@ async function runSimulation(token) {
   current.sky?.sync(match.game);
   current.life?.sync(match.game);
   renderPlayers();
-  if (match.decision()) saves.put('auto', match.save());
+  if (match.decision() && !current.net) saves.put('auto', match.save());
 }
 
 // A new turn (the current player changed, or the game just started or resumed): the rail light
@@ -390,7 +499,7 @@ function finish(token) {
   view.showDecision(null, match.game);
   renderPlayers();
   renderDecision(null);
-  saves.remove('auto');
+  if (!current.net && !current.client) saves.remove('auto');
   // Match history: keep this game (local only, last 10) unless recording is turned off.
   let recorded = null;
   try {
@@ -402,13 +511,27 @@ function finish(token) {
   w.innerHTML = `<div class="menu-card win">
     <h2>${esc(res[0].name)} wins!</h2>
     <ol>${res.map((r) => `<li><i style="--c:${esc(r.color)}"></i><b>${esc(r.name)}</b><span>${esc(r.line)}</span></li>`).join('')}</ol>
-    <div class="row-actions">${recorded ? '<button class="history-btn" title="Cash flow, net worth and highlights of this game">Analyze this game</button>' : ''}<button class="again primary">Play again</button><button class="to-menu">Main menu</button></div>
+    <div class="row-actions">${recorded ? '<button class="history-btn" title="Cash flow, net worth and highlights of this game">Analyze this game</button>' : ''}${winnerButtons()}</div>
+    ${current.client ? '<p class="note">The host can start another game: you stay in their lobby.</p>' : ''}
   </div>`;
   w.hidden = false;
   sfx.play('win');
-  $('.again', w).onclick = () => { w.hidden = true; play(Match.create({ players: match.players, modeId: match.modeId })); };
-  $('.to-menu', w).onclick = () => toMenu();
+  if (current.net) {
+    $('.again', w).onclick = () => toLobby();
+    $('.to-menu', w).onclick = () => toMenu();
+  } else if (current.client) {
+    $('.to-menu', w).onclick = () => toMenu();
+  } else {
+    $('.again', w).onclick = () => { w.hidden = true; play(Match.create({ players: match.players, modeId: match.modeId })); };
+    $('.to-menu', w).onclick = () => toMenu();
+  }
   if (recorded) $('.history-btn', w).onclick = () => openHistory({ id: recorded });
+}
+
+function winnerButtons() {
+  if (current.net) return '<button class="again primary" title="Everyone goes back to the lobby; start another game from there">Back to the lobby</button><button class="to-menu">Close the online game</button>';
+  if (current.client) return '<button class="to-menu">Leave the game</button>';
+  return '<button class="again primary">Play again</button><button class="to-menu">Main menu</button>';
 }
 
 function quitView() {
@@ -421,18 +544,37 @@ function quitView() {
   try { current?.life?.dispose(); } catch (err) { console.warn(err); }
   try { current?.view.dispose(); } catch (err) { console.warn(err); }
   document.querySelectorAll('.mc-card').forEach((el) => el.remove());
+  current?.offNet?.();
   current = null;
 }
 
+// Leaves the game screen. Online: closes a hosted game for everyone, or leaves a joined one.
 function toMenu() {
   runToken++;
+  const { net, client } = current ?? {};
   quitView();
+  net?.close();
+  client?.leave();
+  online.forget();
   document.body.classList.remove('playing');
   music.play('menu');
   $('#game').hidden = true;
   $('#winner').hidden = true;
   $('#menu').hidden = false;
   renderMenu();
+}
+
+// Online, after a game (or when the host ends it): everyone back in the host's lobby.
+function toLobby() {
+  runToken++;
+  const { net, client } = current ?? {};
+  quitView();
+  document.body.classList.remove('playing');
+  music.play('menu');
+  $('#game').hidden = true;
+  $('#winner').hidden = true;
+  if (net) { net.endGame(); online.hostLobby(net); }
+  else if (client) online.clientLobby(client);
 }
 
 // ── Side panel ──
@@ -445,10 +587,18 @@ function renderPlayers() {
   const active = d ? (d.kind === 'tradeAnswer' ? d.seat : d.seat ?? s.current) : -1;
   $('#round').textContent = match.label();
   $('#mode').textContent = match.mode.name;
+  const { net, client } = current;
   $('#players').innerHTML = match.players.map((p, g) => {
     const out = s.players[g].out;
+    // Online: who joined, who is away (a bot plays for them), and the host's Kick button.
+    const remote = net?.isRemote(g);
+    const tag = remote && p.bot ? '<em>away · bot plays</em>'
+      : p.bot ? '<em>bot</em>'
+      : client && g === client.seat ? '<em>you</em>'
+      : remote || (client && g !== client.seat) ? '<em>online</em>' : '';
+    const kick = remote ? `<button class="kick" data-g="${g}" title="Remove ${esc(p.name)} from the game (a bot takes the seat)">Kick</button>` : '';
     return `<li class="${g === active ? 'active' : ''} ${out ? 'out' : ''}" style="--c:${esc(p.color)}">
-      <div class="top"><i></i><b>${esc(p.name)}</b>${p.bot ? '<em>bot</em>' : ''}</div>
+      <div class="top"><i></i><b>${esc(p.name)}</b>${tag}${kick}</div>
       <div class="sub"><span>${esc(match.status(g))}</span><small>${out ? '' : `net worth ${match.netWorth(g).toLocaleString('en-US')}`}</small></div>
     </li>`;
   }).join('');
@@ -461,7 +611,7 @@ function renderDecision(d, { busy = false } = {}) {
   const who = match.controllerOf(d);
   const g = match.deciderOf(d);
   const p = g != null ? match.players[g] : null;
-  const mine = who === 'human' && !busy;
+  const mine = who === 'human' && isLocal(g) && !busy;
   const squares = match.clickableSquares(d);
   let n = 0;
   const buttons = d.options.map((o, i) => {
@@ -476,7 +626,8 @@ function renderDecision(d, { busy = false } = {}) {
     else if (d.kind === 'build') hint = squares.size ? 'Click one of your squares to build on it or sell it, or pick an action.' : 'Pick an action, or End turn.';
     else if (squares.size) hint = 'Click a highlighted square on the board, or a button.';
     if (d.kind === 'tradeAnswer') hint = `${p?.name ?? 'Player'}, take the mouse: accept or decline the offer.`;
-  } else if (who === 'bot') hint = `${p?.name ?? 'A bot'} is thinking…`;
+  } else if (who === 'human' && !busy) hint = `Waiting for ${p?.name ?? 'a player'}…`;
+  else if (who === 'bot') hint = `${p?.name ?? 'A bot'} is thinking…`;
   else if (who === 'city') hint = 'The city decides…';
   const skip = current.watch && match.onlyBotsLeft() ? '<button class="skip-sim" title="Simulate the rest of the match and show the results">Skip to the results</button>' : '';
   box.style.setProperty('--c', p?.color ?? '#e879f9');
@@ -522,7 +673,27 @@ function wirePanel() {
     saves.put('manual', current.match.save());
     toast('Game saved. Continue it from the main menu.');
   };
+  $('#players').addEventListener('click', (e) => {
+    const b = e.target.closest('button.kick');
+    if (!b || !current?.net) return;
+    const g = Number(b.dataset.g);
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Sure?'; return; }
+    const name = current.match.players[g]?.name ?? 'The player';
+    current.net.kick(current.net.lobbyIdOf(g));
+    toast(`${name} was removed. A bot plays their seat.`);
+    renderPlayers();
+  });
+  let menuArmed = 0;
   $('#btn-menu').onclick = () => {
+    if (current?.net || current?.client) {
+      // Online: leaving ends the game for everyone (host) or hands the seat to a bot (joined).
+      if (Date.now() - menuArmed > 3000) {
+        menuArmed = Date.now();
+        toast(current.net ? 'Click Menu again to close the online game for everyone.' : 'Click Menu again to leave (a bot plays your seat until you rejoin).');
+        return;
+      }
+      return toMenu();
+    }
     if (current && current.match.decision()) saves.put('auto', current.match.save());
     toMenu();
   };
@@ -674,7 +845,7 @@ function toast(text) {
 // Autosave whenever the page is about to go away (closing the window, or display settings
 // reopening it), so an unfinished game can always be continued.
 function autosaveNow() {
-  if (current && current.match.decision()) saves.put('auto', current.match.save());
+  if (current && !current.net && !current.client && current.match.decision()) saves.put('auto', current.match.save());
 }
 window.addEventListener('megacity:before-reload', autosaveNow);
 window.addEventListener('megacity:before-quit', autosaveNow);
@@ -711,6 +882,22 @@ onSettingsChange((st) => {
   if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
 });
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
+
+// Online play: the lobby screens live on the menu; the game screen takes over at the start.
+// Players must run the same version as the host (their copy reads the host's game state).
+const gameVersion = String((await window.megacityDesktop?.version?.().catch(() => null)) ?? manifest.version);
+const online = createOnlineScreens({
+  el: $('#menu'),
+  version: gameVersion,
+  toast,
+  onHostStart: (net, match) => play(match, { net }),
+  onClientStart: async (client) => {
+    const first = await client.next(); // 'start': the client's copy of the game exists now
+    if (first.t !== 'start') { toast('The game could not start.'); return toMenu(); }
+    play(client.match, { client });
+  },
+  onExit: () => renderMenu(),
+});
 
 await mountSettings({ button: false }); // loads and applies display settings; F10, Alt+Enter
 applySound(getSettings());

@@ -54,6 +54,25 @@ export class Match {
     return match;
   }
 
+  // A read-only copy of a game running on another PC (online play, src/net/client.js): built from
+  // the public state the host sends. Everything that reads the game works (decision(), statuses,
+  // clickable squares, results); choose() is never called on it, since the host decides.
+  static mirror({ players, modeId, rules, state }) {
+    const rng = noRng();
+    const game = createGame({ seats: players.map((p) => p.seat), rng, rules, saved: state });
+    const m = new Match({ players: players.map((p) => ({ ...p })), modeId, rules, rng, game });
+    m.mirrored = true;
+    return m;
+  }
+
+  // A mirror takes the host's newer state (players: names and who is a bot can change too).
+  updateMirror({ players, state, moves }) {
+    if (!this.mirrored) throw new Error('Only a mirrored game takes a state from outside');
+    if (players) this.players = players.map((p) => ({ ...p }));
+    this.game = createGame({ seats: this.players.map((p) => p.seat), rng: this.rng, rules: this.rules, saved: state });
+    if (moves != null) this.moves = moves;
+  }
+
   constructor({ players, modeId, rules, rng, game }) {
     Object.assign(this, { players, modeId, rules, rng, game });
     this.mode = MODES.find((m) => m.id === modeId) ?? MODES[0];
@@ -130,6 +149,7 @@ export class Match {
 
   // Applies option `index` of the current decision. Returns { events, log }.
   choose(index) {
+    if (this.mirrored) throw new Error('This game runs on the host: send the pick there');
     const d = this.decision();
     if (!d) throw new Error('The game is over');
     if (!this.canChoose(index, d)) throw new Error(`Option ${index} can't be picked now`);
@@ -236,6 +256,20 @@ export class Match {
       history: this.history?.toJSON() ?? null, // match history so far (src/local/history.js)
     };
   }
+}
+
+// The game state without what nobody at the table may know: the order of the card decks.
+// (The dice come from the RNG, whose state never leaves the host either.) What online players get.
+export function publicState(state) {
+  const s = JSON.parse(JSON.stringify(state));
+  s.decks = Object.fromEntries(Object.keys(s.decks ?? {}).map((k) => [k, []]));
+  return s;
+}
+
+// A mirror never draws: its game is only read.
+function noRng() {
+  const no = () => { throw new Error('a mirrored game cannot draw random numbers'); };
+  return { seed: 0, next: no, int: no, pick: no, getState: () => 0, setState: () => {} };
 }
 
 // Which board square option o (index n) of decision d is about, or null.
