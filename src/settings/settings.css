@@ -29,6 +29,18 @@
 .settings-card button.primary { background: #e879f9; border-color: #e879f9; color: #1a0f22; font-weight: 600; }
 .settings-card button:focus-visible, .settings-card select:focus-visible { outline: 2px solid #22d3ee; outline-offset: 2px; }
 .settings-x { padding: 4px 10px !important; }
+/* Tabs: Display, Graphics, Audio, Game */
+.settings-tabs { display: flex; gap: 4px; margin: 16px 0 4px; border-bottom: 1px solid #2e2640; }
+.settings-card .settings-tab {
+  position: relative; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0;
+  padding: 8px 16px; margin-bottom: -1px; color: #a59cb8; font-weight: 600;
+}
+.settings-card .settings-tab:hover { color: #efeaf7; background: #231c31; }
+.settings-card .settings-tab.on { color: #efeaf7; border-bottom-color: #e879f9; }
+.settings-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #22d3ee; }
+/* Same height on every tab, so the buttons below don't jump when switching. */
+.settings-pane { height: 340px; overflow: auto; padding: 6px 2px 0 0; }
+.settings-pane > section:first-of-type h3 { margin-top: 10px; }
 .settings-row { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 12px; margin-top: 12px; }
 .settings-row > span { color: #d8d0e6; }
 .settings-row select {
@@ -38,7 +50,7 @@
 .settings-mode { flex: 1; white-space: nowrap; }
 .settings-mode.on { border-color: #e879f9 !important; background: #2c1f3a !important; }
 .settings-hint { margin: 6px 0 0 182px; color: #a59cb8; font-size: 13px; line-height: 1.4; }
-.settings-keys { margin-top: 16px; }
+.settings-keys { margin: 8px 0 0; }
 .settings-card footer { display: flex; gap: 8px; margin-top: 22px; }
 .settings-card footer .grow { flex: 1; }
 .settings-confirm {

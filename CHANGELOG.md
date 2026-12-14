@@ -6,6 +6,9 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Settings in tabs:** the settings window is split into **Display**, **Graphics**, **Audio** and
+  **Game** (updates, feedback and the keyboard keys). It opens on the tab you used last;
+  **Ctrl+Tab** switches tabs.
 - **Graphics quality setting:** **Settings → Graphics quality** (High, Medium, Low). Buildings,
   cars, people and street props far from the camera are drawn with simpler models, and Medium and
   Low also have less traffic and fewer people. High looks the same as before, with about 40% less

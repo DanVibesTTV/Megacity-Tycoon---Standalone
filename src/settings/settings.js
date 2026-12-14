@@ -12,7 +12,7 @@
 //   import { mountSettings, openSettings, attachStage } from './src/settings/settings.js';
 //   await mountSettings();          // loads + applies settings, adds the ⚙ button, F10 / Alt+Enter / F3
 //   attachStage(stage);             // once the Three.js Stage exists
-//   openSettings();                 // e.g. from a menu button
+//   openSettings();                 // e.g. from a menu button; openSettings('audio') opens that tab
 //
 // The interface can size itself with the CSS variable --ui-scale (1 = designed for 1080p),
 // set on <html>. Elements with the class .ui-scaled are zoomed by it automatically.
@@ -154,6 +154,7 @@ export async function mountSettings({ button = true, hotkeys = true } = {}) {
         // Alt+Enter / F11: fullscreen ⇄ windowed, as in most PC games.
         commit({ ...state.settings, windowMode: state.settings.windowMode === 'windowed' ? 'fullscreen' : 'windowed' }).then(render);
       } else if (e.key === 'Escape' && root) closeSettings();
+      else if (root) handled = onTabKeys(e); // the keys never reach the window's own elements
       else handled = false;
       if (handled) e.preventDefault();
       if (handled || root) e.stopImmediatePropagation();
@@ -171,9 +172,19 @@ export const isDesktopApp = () => !!desktop;
 
 let draft = null;
 let revert = null; // { previous, deadline, timer }
+// The window's tabs. The last one open is opened again (for this session).
+const TABS = [
+  { id: 'display', name: 'Display' },
+  { id: 'graphics', name: 'Graphics' },
+  { id: 'audio', name: 'Audio' },
+  { id: 'game', name: 'Game' },
+];
+let tab = 'display';
 
-export function openSettings() {
+// tabId: open on that tab ('display', 'graphics', 'audio', 'game'); otherwise the last one used.
+export function openSettings(tabId) {
   if (!state) return;
+  if (TABS.some((t) => t.id === tabId)) tab = tabId;
   draft = { ...state.settings };
   if (!root) {
     root = document.createElement('div');
@@ -187,7 +198,32 @@ export function openSettings() {
     document.body.append(root);
   }
   render();
-  (root.querySelector('.settings-mode.on') ?? root.querySelector('button'))?.focus();
+  root.querySelector('.settings-tab.on')?.focus();
+}
+
+function showTab(id) {
+  if (!root) return;
+  tab = id;
+  render();
+  root.querySelector('.settings-tab.on')?.focus();
+}
+
+// Left/Right (or Home/End) move along the tabs when one has focus, as in a tab list;
+// Ctrl+Tab and Ctrl+Shift+Tab switch tabs from anywhere in the window.
+function onTabKeys(e) {
+  const ids = [...root.querySelectorAll('.settings-tab')].map((b) => b.dataset.tab);
+  const i = ids.indexOf(tab);
+  let next = null;
+  if (e.key === 'Tab' && e.ctrlKey) next = ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length];
+  else if (e.target.closest?.('.settings-tab')) {
+    if (e.key === 'ArrowRight') next = ids[(i + 1) % ids.length];
+    else if (e.key === 'ArrowLeft') next = ids[(i - 1 + ids.length) % ids.length];
+    else if (e.key === 'Home') next = ids[0];
+    else if (e.key === 'End') next = ids[ids.length - 1];
+  }
+  if (next == null) return false;
+  showTab(next);
+  return true;
 }
 
 export function closeSettings() {
@@ -218,11 +254,10 @@ function render() {
     : 'In a browser tab the window size is the browser\'s. This sets the render resolution. Use the desktop app for real window sizes.';
   const changed = JSON.stringify(draft) !== JSON.stringify(state.settings);
   const left = revert ? Math.max(0, Math.ceil((revert.deadline - Date.now()) / 1000)) : 0;
-  root.innerHTML = `
-    <div class="settings-card ui-scaled">
-      <header><h2>Settings</h2><button class="settings-x" data-act="close" title="Close (Esc)" aria-label="Close">✕</button></header>
-      <section>
-        <h3>Display</h3>
+  const tabs = TABS.filter((t) => t.id !== 'game' || desktop || update || hasFeedbackForm());
+  if (!tabs.some((t) => t.id === tab)) tab = tabs[0].id;
+  const panes = {
+    display: `
         <div class="settings-row"><span>Window mode</span>
           <div class="settings-modes" role="radiogroup" aria-label="Window mode">
             ${modes.map((m) => `<button role="radio" aria-checked="${draft.windowMode === m.id}" class="settings-mode${draft.windowMode === m.id ? ' on' : ''}" data-mode="${m.id}">${esc(m.name)}</button>`).join('')}
@@ -236,6 +271,8 @@ function render() {
         <label class="settings-row"><span>Interface size</span>
           <select data-set="uiScale">${UI_SCALES.map((v) => `<option value="${v}" ${draft.uiScale === v ? 'selected' : ''}>${v === 'auto' ? `Automatic (${Math.round(uiScaleFor('auto', innerWidth, innerHeight) * 100)}%)` : `${Math.round(v * 100)}%`}</option>`).join('')}</select>
         </label>
+`,
+    graphics: `
         <label class="settings-row"><span>Frame rate limit</span>
           <select data-set="fpsCap">${FPS_CAPS.map((v) => `<option value="${v}" ${draft.fpsCap === v ? 'selected' : ''}>${v ? `${v} FPS` : 'Unlimited'}</option>`).join('')}</select>
         </label>
@@ -255,9 +292,8 @@ function render() {
             <output class="settings-traffic-value">${speedLabel(draft.trafficSpeed)}</output>
           </span>
         </label>
-      </section>
-      <section>
-        <h3>Sound</h3>
+`,
+    audio: `
         <label class="settings-row"><span>Effects volume</span>
           <span class="settings-volume">
             <input type="range" min="0" max="100" step="1" value="${Math.round(draft.sfxVolume * 100)}" data-audio="sfxVolume" aria-label="Effects volume" ${draft.muted ? 'class="muted"' : ''}>
@@ -273,8 +309,8 @@ function render() {
         <label class="settings-row settings-check"><span>Mute</span>
           <span><input type="checkbox" data-audio="muted" ${draft.muted ? 'checked' : ''}> All sound off</span>
         </label>
-        <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen</p>
-      </section>
+`,
+    game: `
       ${hasFeedbackForm() ? `
       <section>
         <h3>Feedback</h3>
@@ -282,6 +318,19 @@ function render() {
         <p class="settings-hint">Opens a short form in your browser.</p>
       </section>` : ''}
       ${update ? `<section class="settings-updates">${updatesHtml()}</section>` : ''}
+      <section>
+        <h3>Keys</h3>
+        <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen · F3 shows the FPS counter · F1 opens the rules</p>
+      </section>
+`,
+  };
+  root.innerHTML = `
+    <div class="settings-card ui-scaled">
+      <header><h2>Settings</h2><button class="settings-x" data-act="close" title="Close (Esc)" aria-label="Close">✕</button></header>
+      <nav class="settings-tabs" role="tablist" aria-label="Settings sections">
+        ${tabs.map((t) => `<button role="tab" id="settings-tab-${t.id}" aria-selected="${t.id === tab}" aria-controls="settings-pane" tabindex="${t.id === tab ? 0 : -1}" class="settings-tab${t.id === tab ? ' on' : ''}" data-tab="${t.id}">${esc(t.name)}${t.id === 'game' && update && ['available', 'ready'].includes(update.status) ? '<i class="settings-dot" title="Update available"></i>' : ''}</button>`).join('')}
+      </nav>
+      <section class="settings-pane" id="settings-pane" role="tabpanel" aria-labelledby="settings-tab-${tab}">${panes[tab]}</section>
       ${revert ? `
       <div class="settings-confirm" role="alertdialog">
         <b>Keep these display settings?</b> Going back in <span class="settings-left">${left}</span> s.
@@ -426,6 +475,7 @@ async function onClick(e) {
   if (e.target === root) { closeSettings(); return; } // click outside the card
   const btn = e.target.closest('button');
   if (!btn) return;
+  if (btn.dataset.tab) { showTab(btn.dataset.tab); return; }
   if (btn.dataset.mode) {
     draft.windowMode = btn.dataset.mode;
     // Keep the chosen resolution if the new mode offers it; otherwise fall back to the closest one.
