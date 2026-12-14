@@ -18,14 +18,27 @@ export const PLOTS = [
   { x: -3.1, z: -0.15, kind: 'snap', w: 2, d: 1, max: 3 },
   { x: 3.1, z: -0.05, kind: 'CityStation', rot: 0 },
   { x: -3.1, z: 0.8, kind: 'snap', w: 1, d: 1, max: 2 },
+  { x: 4.15, z: -1.45, kind: 'HK1', rot: 0 },          // Hong Kong blocks fill the edges
+  { x: 3.1, z: 0.78, kind: 'CityPump', rot: 0 },       // the filling station by the dice
+  { x: -4.15, z: -1.45, kind: 'HK6', rot: 0 },
+  { x: -2.45, z: -4.2, kind: 'HK5', rot: 0 },
+  { x: 2.45, z: -4.2, kind: 'HK4', rot: 0 },
   { x: 0, z: -3.5, kind: 'CityMega', rot: 0 },
   { x: 2.4, z: -2.25, kind: 'CityCyberpunk', rot: 0, replaces: [2, 4] },
   { x: -2.4, z: -2.25, kind: 'CityDystopia', rot: 0, replaces: [1, 3] },
 ].map((p) => ({ max: 1, replaces: [], ...p }));
 
 // How many lots are built for a number of owned properties: one to start, then one more every
-// ~2.4 properties, so the last block arrives near the end of a full board.
-export const lotsFor = (owned) => Math.min(PLOTS.length, 1 + Math.floor(owned / 2.4));
+// ~1.85 properties, so the last block arrives with the board's last property (32).
+export const lotsFor = (owned) => Math.min(PLOTS.length, 1 + Math.floor(owned / 1.85));
+
+// How built-up the city is (0 … PLOTS.length): what the street life (city-life.js) grows with.
+export function cityLevel(game) {
+  const s = game.state;
+  let owned = 0;
+  s.owner.forEach((g) => { if (g >= 0 && !s.players[g]?.out) owned++; });
+  return owned ? lotsFor(owned) : 0;
+}
 
 // Streets, laid with the road kit's tiles: straight runs between junctions, [x1, z1, x2, z2]
 // along X or Z. Junction tiles (crossing, T, curve) are chosen where runs meet.

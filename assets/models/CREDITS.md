@@ -16,6 +16,23 @@ from `src/local/credits.js`; keep the two in step. The original licence files ar
 | Plaza arcology block (`city-dystopia.glb`) | [Futuristic Dystopian City (gameready)](https://sketchfab.com/3d-models/futuristic-dystopian-city-gameready-925230e8f5ef414d96e32e75078f9b58) | [golukumar](https://sketchfab.com/mortalityrexotable) | [Sketchfab Standard](https://sketchfab.com/licenses) (per Daniel; no licence file in the download) |
 | Plaza advertising block (`city-cyberpunk.glb`) | [Cyberpunk City](https://sketchfab.com/3d-models/cyberpunk-city-3f24e5c5bf924f46b30d9a392afa9624) | [golukumar](https://sketchfab.com/mortalityrexotable) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Plaza streets (`roads.glb`) | [Road Modular](https://sketchfab.com/3d-models/road-modular-74f74f8569ac410f80266d3f1603bffd) | [golukumar](https://sketchfab.com/mortalityrexotable) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Plaza Hong Kong blocks (`city-hk.glb`) | [Full Gameready City Buildings IV [HongKong]](https://sketchfab.com/3d-models/full-gameready-city-buildings-iv-hongkong-31c1ede1fcbd49c7af85825905446ec5) | [abhayexe](https://sketchfab.com/abhayexe) | [Sketchfab Standard](https://sketchfab.com/licenses) |
+| Plaza filling station (`city-pump.glb`) | [The Last Pump - Highly Detailed!](https://sketchfab.com/3d-models/the-last-pump-highly-detailed-67d43295afc7471abb787a2118d4333a) | [Umar](https://sketchfab.com/123umar123) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Street traffic (`veh-carbubble.glb`) | [AIR BUBBLE Hover Vehicle](https://sketchfab.com/3d-models/air-bubble-hover-vehicle-6253e35a96e34bd58a4e4caae90fa4c4) | [VertaScan](https://sketchfab.com/VertaScan) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Street traffic (`veh-carhover.glb`) | [(FREE) Cyberpunk Hovercar](https://sketchfab.com/3d-models/free-cyberpunk-hovercar-3205b1075bb44ffc826bce0c2a04d74c) | [Karol Miklas](https://sketchfab.com/karolmiklas) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| Street traffic (`veh-carcountach.glb`) | [Sci-fi Hover Lamborghini Countach (Animated)](https://sketchfab.com/3d-models/sci-fi-hover-lamborghini-countach-animated-dc9f2251e00a465e9032226351d95e85) | [CGMeller](https://sketchfab.com/CGMeller) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Street traffic (`veh-carviper.glb / veh-carviper2.glb`) | [Upgraded Sci - Fi Viper](https://sketchfab.com/3d-models/upgraded-sci-fi-viper-568356109fb04d59bc66be12adbaccc5) | [Animated Fox 3D](https://sketchfab.com/Foxcatgaming2) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Street traffic (`veh-bike.glb`) | [Sci-Fi Bike](https://sketchfab.com/3d-models/sci-fi-bike-18bc57a58c0f464d8344fc7df96a3204) | [Sultan_The2nd](https://sketchfab.com/Sultan_The2nd) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Parked walker vehicle (`veh-walker.glb`) | [Modular Vehicle Set Animation Test Low-Poly](https://sketchfab.com/3d-models/modular-vehicle-set-animation-test-low-poly-6756003fdd974ca38142b691c60c392b) | [3DHaupt](https://sketchfab.com/dennish2010) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Pedestrians (`person-f.glb`) | [.Fuse-Orion-Female-Clothes-6](https://sketchfab.com/3d-models/fuse-orion-female-clothes-6-74dbe1c176ee4c2bb58dbb4a0d5cc7c3) | [Leonardo Carvalho](https://sketchfab.com/livrosparacriancas) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Pedestrians (`person-m.glb`) | [.Fuse Orion Male Clothes 1](https://sketchfab.com/3d-models/fuse-orion-male-clothes-1-829016745f4c430ea7597d20d3b1fda6) | [Leonardo Carvalho](https://sketchfab.com/livrosparacriancas) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Pedestrians, turret guard (`person-trooper.glb`) | [Rodin Sci-fi Trooper JJ-01 with Gun (animated)](https://sketchfab.com/3d-models/rodin-sci-fi-trooper-jj-01-with-gun-animated-043f4dec01dc4f41a193d83df2ac516b) | [Jungle Jim](https://sketchfab.com/jungle_jim) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Hologram onlooker (`person-hue.glb`) | [Hue Unmasked](https://sketchfab.com/3d-models/hue-unmasked-90c848ae8fdf4d02b5ccb378885a1afe) | [caseynotjones](https://sketchfab.com/caseynotjones) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Lift mechanic (`person-fixer.glb`) | [Fixer Robot](https://sketchfab.com/3d-models/fixer-robot-b33d3ccdce18447fbe21b428659edb08) | [Lagst](https://sketchfab.com/Lagst) | [Sketchfab Standard](https://sketchfab.com/licenses) |
+| Plaza turret (`set-turret.glb`) | [Sci-Fi Turret Animated](https://sketchfab.com/3d-models/sci-fi-turret-animated-d855153c0e844a49b2ccf56c77f178b5) | [Berk Gedik](https://sketchfab.com/berkgedik) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Plaza cargo lift (`set-lift.glb`) | [Rigged Sci-Fi Lift - Mobile Platform - Elevator](https://sketchfab.com/3d-models/rigged-sci-fi-lift-mobile-platform-elevator-eb53f74f3a8942608925358cdc21ca3d) | [re1monsen](https://sketchfab.com/re1monsen) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Plaza hologram robot (`set-holobot.glb`) | [Robot Playground](https://sketchfab.com/3d-models/robot-playground-59fc99d8dcb146f3a6c16dbbcc4680da) | [Hadrien59](https://sketchfab.com/Hadrien59) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Crates along the streets (`prop-crate.glb`) | [Small Sci-fi Crate [Revamped]](https://sketchfab.com/3d-models/small-sci-fi-crate-revamped-6dde396c566f4f159abd1169a9f3fc3b) | [Paul Cheeseburger](https://sketchfab.com/vasyapupkincr) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 CC BY 4.0 asks for the title, author, source, licence and a note of changes. Changes made by
 `tools/models/build-models.mjs`: scaled to board units, textures resized and stored as WebP,
@@ -40,5 +57,12 @@ file is read from the pack folder's `BuildSnap.glb`), `CityTower` / `CitySlim` /
 `CitySmall` / `CityBridge` / `CityMega` (`extras.size`; from the pack folders `futuristic_city/`
 and `futuristic-city-mega/`, the two Futuristic City downloads unzipped), `CityDystopia`, `CityCyberpunk`
 (pack folders `futuristic-dystopian-city-gameready/`, `cyberpunk-city/`), and the road tiles
-`RoadStraight` / `RoadCross` / `RoadT` / `RoadCurve` / `RoadCrossing` / `LightPole` (`road-modular/`). Materials named `PLAYER_GLOW` glow in the
+`RoadStraight` / `RoadCross` / `RoadT` / `RoadCurve` / `RoadCrossing` / `LightPole` (`road-modular/`),
+`HK1` … `HK6` (`full_gameready_city_buildings_iv_hongkong/`) and `CityPump`
+(`the_last_pump_-_highly_detailed/`). Street life, one file each, left at source scale (the game
+fits them): `veh-*.glb` cars, the bike and the walker; `person-*.glb` people (clips `walk` and/or
+`idle`; walk cycles generated for the Orion pair and the trooper); `set-turret.glb`, `set-lift.glb`,
+`set-holobot.glb` (clip `idle`) and `prop-crate.glb`. The hologram robot comes as FBX only: convert
+`robot-playground/source/Robot_Holo_5.fbx` to `robot-playground/source/robot-playground.glb` first
+(open `tools/models/fbx-to-glb.html` through `node tools/serve.mjs`; it saves the file). Materials named `PLAYER_GLOW` glow in the
 player's colour; `extras.playerTint` marks parts tinted towards it.

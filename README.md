@@ -133,7 +133,13 @@ pieces), the apartment towers (one building floor per apartment) and the plaza c
 kit towers and Futuristic City landmarks, then a megastructure, an advertising block and an
 arcology that take over smaller lots, built lot by lot as players buy properties and growing with
 apartments and type tiers, lit in their owners' colours) are glTF models in `assets/models/`,
-about 24 MB in all. Every apartment tower gets its own colour scheme and module turns.
+about 45 MB in all. Every apartment tower gets its own colour scheme and module turns.
+As the city grows, Hong Kong blocks and a filling station fill its edges and the streets come
+alive (`src/local/city-life.js`): hover cars drive the right-hand lanes without ever touching
+(`src/local/traffic.js`: one car per junction, a safe gap on every lane), people walk the
+pavements, crates pile up along the kerbs, and set pieces arrive with their own crew (a parked
+walker, a hologram robot, a cargo lift with its mechanic, a guarded turret). Those models load
+in the background after the board is up.
 Their glowing parts take each player's colour. Artists and licences are listed under **Credits** on
 the main menu and in `assets/models/CREDITS.md`. They are built from the full-size asset pack with
 `npm run models -- "<unzipped pack folder>"` (textures shrunk to WebP, meshes simplified, scaled to the
@@ -163,6 +169,7 @@ The paths match the original repository, so changes there are easy to compare an
 | `src/local/app.js`, `app.css`, `index.html` | setup screen, side panel and mouse controls |
 | `src/local/models.js`, `assets/models/` | 3D models (pawns, vehicles, monorail track, apartments); built by `tools/models/build-models.mjs` |
 | `src/local/city-skyline.js`, `skyline-plan.js` | plaza city: streets, BuildSnap towers and Futuristic City landmarks, built and grown from each player's properties, apartments and tiers |
+| `src/local/city-life.js`, `traffic.js` | street life in the plaza: traffic, pedestrians, crates and set pieces |
 | `src/local/credits.js` | Credits screen (model artists and licences) |
 | `tests/` | Megacity rules tests and the local loop's tests |
 | `tools/sim-megacity.mjs` | bot balance simulator |

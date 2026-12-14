@@ -20,7 +20,7 @@ import sharp from 'sharp';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
-import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh } from '@gltf-transform/functions';
+import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh, metalRough } from '@gltf-transform/functions';
 import * as THREE from '../../vendor/three/three.module.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -172,7 +172,7 @@ async function maskFromBase(doc, mat, test) {
   mat.setEmissiveTexture(mask).setEmissiveFactor([1, 1, 1]).setName('PLAYER_GLOW').setExtras({ playerGlow: true, masked: true });
 }
 
-async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinMeshes = false, heavy = Infinity } = {}) {
+async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinMeshes = false, heavy = Infinity, skinned = false } = {}) {
   // Very dense parts are often flat-shaded (a vertex per face corner), which the simplifier
   // can't reduce: drop their normals so they weld, and recompute them afterwards.
   const dense = new Set();
@@ -189,7 +189,7 @@ async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinM
   if (Number.isFinite(heavy)) steps.push(() => {
     for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
       const idx = prim.getIndices();
-      if (!idx || idx.getCount() / 3 <= heavy || prim.getAttribute('JOINTS_0')) continue;
+      if (!idx || idx.getCount() / 3 <= heavy || (prim.getAttribute('JOINTS_0') && !skinned)) continue;
       const [out] = MeshoptSimplifier.simplifySloppy(new Uint32Array(idx.getArray()), new Float32Array(prim.getAttribute('POSITION').getArray()), 3, null, Math.floor(heavy / 2) * 3, 0.01);
       prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(out).setBuffer(idx.getBuffer()));
       compactPrimitive(prim);
@@ -605,6 +605,204 @@ function dropBelow(doc, node, y) {
 const buildDystopia = () => buildBlock({ folder: 'futuristic-dystopian-city-gameready', file: 'Untitled.glb', out: 'city-dystopia.glb', kind: 'CityDystopia', fit: [1.6, 2.2], ratio: 0.12, heavy: 2500, clipBelow: -10 });
 const buildCyberBlock = () => buildBlock({ folder: 'cyberpunk-city', file: 'scene.glb', out: 'city-cyberpunk.glb', kind: 'CityCyberpunk', fit: [1.7, 1.2], ratio: 0.05, heavy: 4000 });
 
+// ── 10. Hong Kong buildings → more plaza buildings ──
+// "Full Gameready City Buildings IV [HongKong]": a street corner with six different buildings
+// (some repeated), loose balconies, air conditioners and signs, plus streets and pavements. The
+// six originals become landmarks HK1…HK6 with the bits hanging on them; streets and copies go.
+// Relit for the neon city: window glass and signs glow (glass in the owner's colour).
+const HK_BUILDINGS = { HK1: 'Cube_80', HK2: 'Cube.001_81', HK3: 'Cube.002_115', HK4: 'Cube.003_116', HK5: 'Cube.009_123', HK6: 'Cube.012_126' };
+async function buildHongKong() {
+  const folder = 'full_gameready_city_buildings_iv_hongkong';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  const scene = doc.getRoot().listScenes()[0];
+  // The building nodes and every loose part, by their top-level node under GLTF_SceneRootNode.
+  const top = walk(scene).find((n) => n.getName() === 'GLTF_SceneRootNode').listChildren();
+  const boxes = new Map(top.map((n) => [n, boundsOf([n])]));
+  bakeTransforms(doc);
+  const owner = new Map(); // top-level node → building
+  for (const [kind, name] of Object.entries(HK_BUILDINGS)) {
+    const b = top.find((n) => n.getName() === name);
+    const box = boxes.get(b).clone().expandByVector(new THREE.Vector3(0.35, 0.2, 0.35));
+    owner.set(b, kind);
+    for (const n of top) {
+      if (owner.has(n) || Object.values(HK_BUILDINGS).includes(n.getName()) || /^Cube\.0(0[4-8]|1[13])_/.test(n.getName())) continue;
+      const nb = boxes.get(n);
+      if (!Number.isFinite(nb.min.x)) continue;
+      const c = nb.getCenter(new THREE.Vector3());
+      // hanging parts only: not street furniture on the ground, not pavements or roads
+      if (box.containsPoint(c) && nb.max.y > 0.45 && nb.getSize(new THREE.Vector3()).x < 2.4) owner.set(n, kind);
+    }
+  }
+  const topOf = (n) => [n, ...ancestors(n)].find((a) => top.includes(a));
+  const kindOf = new Map(walk(scene).filter((n) => n.getMesh()).map((n) => [n, owner.get(topOf(n))]));
+  const g = regroup(doc, Object.fromEntries(Object.keys(HK_BUILDINGS).map((k) => [k, (n) => kindOf.get(n) === k])));
+  const S = 0.24; // 2.5 m wide buildings → 0.6 board units
+  for (const [kind, node] of Object.entries(g)) { placePart(node, S); node.setExtras({ ...node.getExtras(), kind, credit: folder }); }
+  for (const m of doc.getRoot().listMaterials()) {
+    m.setExtension('KHR_materials_emissive_strength', null);
+    const name = m.getName();
+    if (/glass|win/i.test(name) && m.getBaseColorTexture()) {
+      m.setEmissiveTexture(m.getBaseColorTexture()).setEmissiveFactor([1, 1, 1]).setExtras({ playerGlow: true, strength: 1.3 });
+    } else if (/billboard|hotel|emmition|oggy/i.test(name)) {
+      if (m.getBaseColorTexture()) m.setEmissiveTexture(m.getBaseColorTexture());
+      m.setEmissiveFactor([0.9, 0.9, 0.9]).setExtras({ sign: true });
+    }
+  }
+  await greyEmissive(doc);
+  await finish(doc, 'city-hk.glb', { size: 256, ratio: 0.1, error: 0.02, heavy: 1500, joinMeshes: true });
+  copyLicense(folder, 'hongkong-buildings');
+}
+
+// ── 11. Street traffic ──
+// Hover cars and a bike for the plaza streets (src/local/city-life.js drives them). Static, each
+// facing +Z, centred, standing on y = 0, `length` board units long. Lights glow (own colours).
+const VEHICLES = {
+  CarBubble: { folder: 'air_bubble_hover_vehicle', drop: /^Plane\.004|^Empty/, turn: 180, length: 0.13, ratio: 0.03, heavy: 800 },
+  CarHover: { folder: 'free_cyberpunk_hovercar', drop: /^Plane\.(00[5789]|01\d)_0$/, turn: 0, length: 0.14, ratio: 0.3, heavy: 3000, specGloss: true },
+  CarCountach: { folder: 'sci-fi_hover_lamborghini_countach_animated', drop: /^$/, turn: 0, length: 0.13, ratio: 0.012, heavy: 600 },
+  CarViper: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper$/, turn: 0, length: 0.13, ratio: 0.08, heavy: 3000 },
+  CarViper2: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper 2$/, turn: 0, length: 0.13, ratio: 0.08, heavy: 3000 },
+  Bike: { folder: 'sci-fi_bike', drop: /^Plane(\.001)?_3[89]$/, turn: 90, length: 0.09, ratio: 0.05 },
+};
+async function buildVehicle(kind) {
+  const v = VEHICLES[kind];
+  const doc = await io.read(path.join(SRC, v.folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  if (v.specGloss) await doc.transform(metalRough());
+  const scene = doc.getRoot().listScenes()[0];
+  // Hierarchy kept (several of these break when baked): drop the unwanted meshes, then one root
+  // node turns, scales and centres the whole model.
+  const named = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
+  const test = v.keep ? named(v.keep) : (n) => !(v.drop && named(v.drop)(n));
+  for (const n of walk(scene).filter((x) => x.getMesh() && !test(x))) n.setMesh(null);
+  const box = boundsOf(scene.listChildren());
+  const turned = box.clone().applyMatrix4(rotY(v.turn));
+  const s = v.length / (turned.max.z - turned.min.z);
+  const c = box.getCenter(new THREE.Vector3());
+  const m = new THREE.Matrix4().makeScale(s, s, s).multiply(rotY(v.turn)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
+  wrap(doc, kind, m).setExtras({ kind, credit: v.folder });
+  for (const mat of doc.getRoot().listMaterials()) mat.setExtension('KHR_materials_emissive_strength', null);
+  // clustered per part (not after joining: whole cars collapse badly)
+  await finish(doc, `veh-${kind.toLowerCase()}.glb`, { size: 256, ratio: v.ratio, error: 0.01, heavy: v.heavy ?? 1500 });
+  copyLicense(v.folder, v.folder);
+}
+const buildVehicles = async () => { for (const k of Object.keys(VEHICLES)) await buildVehicle(k); };
+
+// ── 12. Rigged models: people, the walker vehicle, set pieces ──
+// Kept rigged with their own clips (renamed); the game scales them by their posed bounds
+// (src/local/models.js), so they are left at source scale here. People without a walk cycle
+// get one generated on their leg and arm bones (as for the pawn).
+const RIGGED = {
+  PersonF: { folder: 'fuse-orion-female-clothes-6', out: 'person-f.glb', walk: 'mixamo', clips: {} }, // faces −Z: turned in the game
+  PersonM: { folder: 'fuse_orion_male_clothes_1', out: 'person-m.glb', walk: 'mixamo', clips: {} },
+  Trooper: { folder: 'rodin_sci-fi_trooper_jj-01_with_gun_animated', out: 'person-trooper.glb', walk: 'cc', clips: { FBXExportClip_0: 'idle' }, ratio: 0.08, heavy: 1500 },
+  Hue: { folder: 'hue_unmasked', out: 'person-hue.glb', clips: { 'Armature|Idle': 'idle' }, ratio: 0.3 },
+  Fixer: { folder: 'fixer_robot', out: 'person-fixer.glb', clips: { 'Technician.005|ActionTestestest.003': 'idle' }, ratio: 0.3 },
+  Walker: { folder: 'modular_vehicle_set_animation_test_low-poly', out: 'veh-walker.glb', clips: { 'Take 01': 'idle' }, ratio: 0.15, drop: /^Plane/ },
+  Turret: { folder: 'sci-fi_turret_animated', out: 'set-turret.glb', clips: {}, ratio: 0.6 }, // its clip takes it apart: kept still
+  Lift: { folder: 'rigged_sci-fi_lift_-_mobile_platform_-_elevator', out: 'set-lift.glb', clips: { Demo: 'idle' }, ratio: 0.1, heavy: 3000, dropMat: /mannequin/ },
+  HoloBot: { folder: 'robot-playground', file: 'source/robot-playground.glb', out: 'set-holobot.glb', clips: { 'Take 001': 'idle' }, ratio: 0.5 },
+  Crate: { folder: 'small_sci-fi_crate_revamped', out: 'prop-crate.glb', clips: {}, ratio: 1 },
+};
+const WALK_BONES = {
+  mixamo: { thighL: 'LeftUpLeg', thighR: 'RightUpLeg', calfL: 'LeftLeg', calfR: 'RightLeg', footL: 'LeftFoot', footR: 'RightFoot',
+    armL: 'LeftArm', armR: 'RightArm', foreL: 'LeftForeArm', foreR: 'RightForeArm', spine: 'Spine1', tpose: true, prefix: 'mixamorig:' },
+  cc: { thighL: 'L_Thigh', thighR: 'R_Thigh', calfL: 'L_Calf', calfR: 'R_Calf', footL: 'L_Foot', footR: 'R_Foot',
+    armL: 'L_Upperarm', armR: 'R_Upperarm', foreL: 'L_Forearm', foreR: 'R_Forearm', spine: 'Spine01', prefix: 'CC_Base_' },
+};
+function addWalk(doc, rig) {
+  const B = WALK_BONES[rig];
+  const scene = doc.getRoot().listScenes()[0];
+  const bone = (k) => {
+    const re = new RegExp(`^${B.prefix}${B[k]}_\\d+$`);
+    const n = walk(scene).find((x) => re.test(x.getName()));
+    if (!n) throw new Error(`no bone ${B[k]}`);
+    return n;
+  };
+  const posOf = (n) => new THREE.Vector3().setFromMatrixPosition(worldOf(n));
+  const left = posOf(bone('thighL')).sub(posOf(bone('thighR'))).setY(0).normalize();
+  const up = new THREE.Vector3(0, 1, 0);
+  const fwd = new THREE.Vector3().crossVectors(left, up).normalize();
+  const deg = THREE.MathUtils.degToRad;
+  const T = 1.0, N = 24;
+  const times = Array.from({ length: N + 1 }, (_, k) => (k / N) * T);
+  const cos = Math.cos, sin = Math.sin, pos = (v) => Math.max(0, v);
+  // [bone, axis, angle(phase)]: swings about the body's left axis; T-posed arms come down about forward.
+  const moves = [
+    ['thighL', left, (ph) => -deg(28) * sin(ph)], ['thighR', left, (ph) => deg(28) * sin(ph)],
+    ['calfL', left, (ph) => deg(6 + 50 * pos(cos(ph)) ** 1.5)], ['calfR', left, (ph) => deg(6 + 50 * pos(cos(ph + Math.PI)) ** 1.5)],
+    ['footL', left, (ph) => -deg(10 * pos(cos(ph)))], ['footR', left, (ph) => -deg(10 * pos(cos(ph + Math.PI)))],
+    ['armL', left, (ph) => deg(20) * sin(ph)], ['armR', left, (ph) => -deg(20) * sin(ph)],
+    ['foreL', left, () => -deg(18)], ['foreR', left, () => -deg(18)],
+    ['spine', left, () => deg(4)],
+  ];
+  if (B.tpose) moves.push(['armL', fwd, () => -deg(72)], ['armR', fwd, () => deg(72)]);
+  const anim = doc.createAnimation('walk');
+  const buffer = doc.getRoot().listBuffers()[0];
+  const input = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(times)).setBuffer(buffer);
+  const byBone = new Map();
+  for (const [k, axis, fn] of moves) { const n = bone(k); if (!byBone.has(n)) byBone.set(n, []); byBone.get(n).push([axis, fn]); }
+  for (const [n, list] of byBone) {
+    const wq = new THREE.Quaternion();
+    worldOf(n).decompose(new THREE.Vector3(), wq, new THREE.Vector3());
+    const inv = wq.clone().invert();
+    const rest = new THREE.Quaternion(...n.getRotation());
+    const out = [];
+    for (const t of times) {
+      // world-space rotations applied in the bone's local frame: rest · (inv · R_world · w)
+      const R = new THREE.Quaternion();
+      for (const [axis, fn] of list) R.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, fn((t / T) * Math.PI * 2)));
+      const local = inv.clone().multiply(R).multiply(wq);
+      const q = rest.clone().multiply(local);
+      out.push(q.x, q.y, q.z, q.w);
+    }
+    const output = doc.createAccessor().setType('VEC4').setArray(new Float32Array(out)).setBuffer(buffer);
+    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
+    anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(n).setTargetPath('rotation').setSampler(sampler));
+  }
+  return Math.atan2(fwd.x, fwd.z);
+}
+async function buildRigged(kind) {
+  const r = RIGGED[kind];
+  const doc = await io.read(path.join(SRC, r.folder, r.file ?? 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) {
+    const name = r.clips[a.getName()];
+    if (name) a.setName(name); else dropAnimation(a);
+  }
+  if (r.drop) for (const n of walk(doc.getRoot().listScenes()[0])) if (r.drop.test(n.getName()) && n.getMesh() && !n.getSkin()) n.setMesh(null);
+  if (r.dropMat) for (const n of walk(doc.getRoot().listScenes()[0])) if (n.getMesh()?.listPrimitives().some((p) => r.dropMat.test(p.getMaterial()?.getName() ?? ''))) { n.setMesh(null); n.setSkin(null); }
+  let facing = 0;
+  if (r.walk) facing = addWalk(doc, r.walk);
+  const scene = doc.getRoot().listScenes()[0];
+  // Facing +Z: turn the whole rig under one root.
+  const root = wrap(doc, kind, new THREE.Matrix4().makeRotationY(-facing));
+  root.setExtras({ kind, credit: r.folder });
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  void scene;
+  await finish(doc, r.out, { size: 256, ratio: r.ratio ?? 0.25, error: 0.01, heavy: r.heavy, skinned: true });
+  copyLicense(r.folder, r.folder);
+}
+const buildPeople = async () => { for (const k of Object.keys(RIGGED)) await buildRigged(k); };
+
+// ── 13. The Last Pump: a neon filling station, one plaza lot ──
+async function buildPump() {
+  const folder = 'the_last_pump_-_highly_detailed';
+  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
+  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
+  bakeTransforms(doc);
+  const g = regroup(doc, { CityPump: () => true });
+  const box = boundsOf([g.CityPump]);
+  placePart(g.CityPump, 0.85 / Math.max(box.max.x - box.min.x, box.max.z - box.min.z));
+  g.CityPump.setExtras({ ...g.CityPump.getExtras(), kind: 'CityPump', credit: folder });
+  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
+  await finish(doc, 'city-pump.glb', { size: 512, ratio: 0.15, error: 0.01, heavy: 3000, joinMeshes: true });
+  copyLicense(folder, folder);
+}
+
 const only = process.argv[3]?.split(',');
-const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock };
-for (const [name, job] of Object.entries(jobs)) if (!only || only.includes(name)) await job();
+const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock,
+  hongkong: buildHongKong, vehicles: buildVehicles, people: buildPeople, pump: buildPump };
+for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
+for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);
+for (const [name, job] of Object.entries(jobs)) if (only ? only.includes(name) : !name.includes(':')) await job();

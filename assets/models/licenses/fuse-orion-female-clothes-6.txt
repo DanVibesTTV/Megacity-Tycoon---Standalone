@@ -1,0 +1,11 @@
+Model Information:
+* title:	.Fuse-Orion-Female-Clothes-6
+* source:	https://sketchfab.com/3d-models/fuse-orion-female-clothes-6-74dbe1c176ee4c2bb58dbb4a0d5cc7c3
+* author:	Leonardo Carvalho (https://sketchfab.com/livrosparacriancas)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on ".Fuse-Orion-Female-Clothes-6" (https://sketchfab.com/3d-models/fuse-orion-female-clothes-6-74dbe1c176ee4c2bb58dbb4a0d5cc7c3) by Leonardo Carvalho (https://sketchfab.com/livrosparacriancas) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

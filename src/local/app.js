@@ -20,6 +20,7 @@ import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
 import { loadModels } from './models.js';
 import { createCitySkyline } from './city-skyline.js';
+import { createCityLife } from './city-life.js';
 import { openCredits } from './credits.js';
 import { history, openHistory } from './history-view.js';
 import { simulateRest, hideSimulation } from './simulate-view.js';
@@ -248,6 +249,15 @@ async function play(match) {
     current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, roadKit: models.roadKit, colors: seats.map((p) => p.color) });
     current.sky.setAnimated(getSettings().boardFx);
     current.sky.sync(match.game);
+    // Street life (traffic, people, set pieces): its models load in the background.
+    const here = current;
+    models.life?.().then((lib) => {
+      if (!lib || token !== runToken || current !== here) return;
+      here.life = createCityLife(st, { lib });
+      here.life.setAnimated(getSettings().boardFx);
+      here.life.setSpeed(getSettings().trafficSpeed);
+      here.life.sync(here.match.game);
+    });
   }
   loop(token);
 }
@@ -309,6 +319,7 @@ async function loop(token) {
     if (token !== runToken) return;
     current.nets.sync(match.game);
     current.sky?.sync(match.game);
+    current.life?.sync(match.game);
     if (result.events.some((e) => e.type === 'round')) saves.put('auto', match.save());
   }
 }
@@ -345,6 +356,7 @@ async function runSimulation(token) {
   if (token !== runToken) return;
   current.nets.sync(match.game);
   current.sky?.sync(match.game);
+  current.life?.sync(match.game);
   renderPlayers();
   if (match.decision()) saves.put('auto', match.save());
 }
@@ -406,6 +418,7 @@ function quitView() {
   try { current?.fx.dispose(); } catch (err) { console.warn(err); }
   try { current?.nets?.dispose(); } catch (err) { console.warn(err); }
   try { current?.sky?.dispose(); } catch (err) { console.warn(err); }
+  try { current?.life?.dispose(); } catch (err) { console.warn(err); }
   try { current?.view.dispose(); } catch (err) { console.warn(err); }
   document.querySelectorAll('.mc-card').forEach((el) => el.remove());
   current = null;
@@ -691,8 +704,10 @@ onSettingsChange((st) => applySound(st.settings));
 onSettingsChange((st) => {
   current?.nets?.setAnimated(st.settings.boardFx);
   current?.sky?.setAnimated(st.settings.boardFx);
+  current?.life?.setAnimated(st.settings.boardFx);
   current?.models?.setAmbient(st.settings.boardFx);
   current?.nets?.setSpeed(st.settings.trafficSpeed);
+  current?.life?.setSpeed(st.settings.trafficSpeed);
   if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
 });
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
