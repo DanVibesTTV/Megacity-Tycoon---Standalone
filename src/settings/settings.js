@@ -25,7 +25,7 @@
 // fires 'megacity:before-quit' (autosave) and restarts into the new version.
 
 import {
-  WINDOW_MODES, UI_SCALES, FPS_CAPS, DEFAULT_SETTINGS, TRAFFIC_SPEED, sanitizeSettings,
+  WINDOW_MODES, UI_SCALES, FPS_CAPS, GRAPHICS_QUALITIES, DEFAULT_SETTINGS, TRAFFIC_SPEED, sanitizeSettings,
   resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor,
 } from './display.js';
 import { describeUpdate } from './updates.js';
@@ -239,6 +239,10 @@ function render() {
         <label class="settings-row"><span>Frame rate limit</span>
           <select data-set="fpsCap">${FPS_CAPS.map((v) => `<option value="${v}" ${draft.fpsCap === v ? 'selected' : ''}>${v ? `${v} FPS` : 'Unlimited'}</option>`).join('')}</select>
         </label>
+        <label class="settings-row"><span>Graphics quality</span>
+          <select data-quality="graphicsQuality">${GRAPHICS_QUALITIES.map((q) => `<option value="${q.id}" ${draft.graphicsQuality === q.id ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select>
+        </label>
+        <p class="settings-hint">${esc(GRAPHICS_QUALITIES.find((q) => q.id === draft.graphicsQuality)?.hint ?? '')}</p>
         <label class="settings-row settings-check"><span>FPS counter</span>
           <span><input type="checkbox" data-instant="showFps" ${draft.showFps ? 'checked' : ''}> Show frames per second (F3)</span>
         </label>
@@ -406,6 +410,7 @@ function onChange(e) {
   if (e.target.dataset.audio) return void commitAudio(e.target.dataset.audio, audioValue(e.target));
   if (e.target.dataset.instant) return void commitInstant(e.target.dataset.instant, e.target.checked);
   if (e.target.dataset.traffic) return void commitInstant('trafficSpeed', Number(e.target.value));
+  if (e.target.dataset.quality) return void commitInstant('graphicsQuality', e.target.value); // takes effect at once, mid-game too
   const key = e.target.dataset.set;
   if (!key) return;
   const v = e.target.value;
@@ -476,7 +481,7 @@ function startRevert(previous) {
 }
 
 // Going back to the previous display settings leaves the sound as it is now.
-const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed, showFps: state.settings.showFps });
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed, showFps: state.settings.showFps, graphicsQuality: state.settings.graphicsQuality });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);

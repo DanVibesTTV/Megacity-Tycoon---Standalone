@@ -110,6 +110,7 @@ export function createCitySkyline(stage, { kit, landmark = null, roadKit = null,
       const merged = mergeGeometries(geos.map(keepBasic), false);
       geos.forEach((g) => g.dispose());
       if (!merged) continue;
+      merged.userData.lod = true; // simplified far away (lod.js)
       const mesh = new THREE.Mesh(merged, mat);
       mesh.castShadow = mesh.receiveShadow = false;
       group.add(mesh);

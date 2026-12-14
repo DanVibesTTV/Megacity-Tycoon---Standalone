@@ -5,7 +5,7 @@
 // (skyline-plan.js cityLevel) and moves while board animations are on.
 //
 //   const life = createCityLife(stage, { lib });   // lib: await models.life()
-//   life.sync(game); life.setAnimated(on); life.setSpeed(mul); life.dispose();
+//   life.sync(game); life.setAnimated(on); life.setSpeed(mul); life.setDensity(d); life.setDetail(fn); life.dispose();
 //
 // Kept out of games/megacity/renderer.js (synced from the stream version).
 
@@ -14,6 +14,7 @@ import { roadTiles, ROAD_W, PLOTS, skylinePlan, cityLevel } from './skyline-plan
 import { createTraffic } from './traffic.js';
 import { createCityProps } from './city-props.js';
 import { createInstancer } from './instancer.js';
+import { fullDetail } from './lod.js';
 
 const TOP = 0.402;          // the board's top face (as in city-skyline.js)
 const HOVER = 0.014;        // hover cars float this high
@@ -48,6 +49,7 @@ export function createCityLife(stage, { lib, seed = 7 }) {
   root.name = 'cityLife';
   stage.scene.add(root);
   let animated = true, speedMul = 1, disposed = false, level = -1;
+  let density = 1, lastGame = null; // graphics quality: share of the cars and people (setDensity)
   const mixers = new Set();
 
   const spawn = (kind, parent = root) => {
@@ -168,6 +170,7 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     const sky = stage.scene.getObjectByName('citySkyline');
     if (!sky) return TOP;
     sky.updateMatrixWorld(true);
+    fullDetail(sky);
     ray.set(new THREE.Vector3(x, TOP + 0.6, z), new THREE.Vector3(0, -1, 0));
     const hit = ray.intersectObject(sky, true)[0];
     return hit && hit.point.y < TOP + 0.3 ? hit.point.y : TOP;
@@ -256,14 +259,15 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     root,
     sync(game) {
       if (disposed) return;
+      lastGame = game;
       const lvl = cityLevel(game);
       const built = new Set(skylinePlan(game).map((t) => t.plot));
       props.sync(lvl, built); // also catches towers rebuilt taller
       if (!animated) { props.work(true); frame(); stage.invalidate?.(); }
       if (lvl === level) return;
       level = lvl;
-      setCars(lvl ? Math.min(12, 1 + Math.floor(lvl * 0.6)) : 0);
-      setPeople(lvl ? Math.min(10, 2 + Math.floor(lvl / 2)) : 0);
+      setCars(lvl ? Math.round(Math.min(12, 1 + Math.floor(lvl * 0.6)) * density) : 0);
+      setPeople(lvl ? Math.round(Math.min(10, 2 + Math.floor(lvl / 2)) * density) : 0);
       setPieces(lvl);
       setPumpCars(built);
       setCrates(lvl);
@@ -281,6 +285,15 @@ export function createCityLife(stage, { lib, seed = 7 }) {
       props.tick(clock, animated);
       stage.invalidate?.();
     },
+    // Graphics quality: 1 = every car and walker, less on lower settings.
+    setDensity(d) {
+      d = Math.max(0.2, Math.min(1, +d || 1));
+      if (d === density) return;
+      density = d;
+      level = -1; // recount on the next sync
+      if (lastGame) this.sync(lastGame);
+    },
+    setDetail(fn) { inst.setDetail(fn); },
     setSpeed(mul) { speedMul = Math.max(0.25, Math.min(4, +mul || 1)); },
     dispose() {
       disposed = true;

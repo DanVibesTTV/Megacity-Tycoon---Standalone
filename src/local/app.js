@@ -23,6 +23,8 @@ import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
 import { loadModels, prefetchModels, modelProgress } from './models.js';
+import { createLod } from './lod.js';
+import { STREET_DENSITY } from '../settings/display.js';
 import { createCitySkyline } from './city-skyline.js';
 import { createCityLife } from './city-life.js';
 import { openCredits } from './credits.js';
@@ -212,6 +214,7 @@ function continueGame(slot) {
 
 let current = null; // { match, view, fx, turnSeat, net (hosting online), client (joined online) }
 let stage = null;
+let lod = null;      // level of detail for the stage (graphics quality)
 let runToken = 0;
 let picker = null;   // resolves the human's pick for the current decision
 let presenting = false;
@@ -221,6 +224,7 @@ function getStage() {
     stage = new Stage($('#stage'), { panelOffsets: false, maxPixelRatio: 2 });
     stage.sfx = sfx;
     attachStage(stage); // display settings: render resolution, FPS limit
+    lod = createLod(stage, getSettings().graphicsQuality);
     wireBoardMouse();
   }
   return stage;
@@ -264,7 +268,7 @@ async function play(match, { net = null, client = null } = {}) {
   const view = createRenderer(st, { seats, networks: false, models, skyline: !models?.snapKit });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
-  await models?.warmUp?.(lifeLib);
+  await models?.warmUp?.(lifeLib, getSettings().graphicsQuality);
   stopLoading();
   if (token !== runToken) return;
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
@@ -295,6 +299,8 @@ async function play(match, { net = null, client = null } = {}) {
     // Street life (traffic, people, set pieces): loaded and pre-cached with the rest above.
     if (lifeLib) {
       current.life = createCityLife(st, { lib: lifeLib });
+      current.life.setDetail(lod.detailFor);
+      current.life.setDensity(STREET_DENSITY[getSettings().graphicsQuality]);
       current.life.setAnimated(getSettings().boardFx);
       current.life.setSpeed(getSettings().trafficSpeed);
       current.life.sync(match.game);
@@ -900,6 +906,8 @@ onSettingsChange((st) => {
   current?.models?.setAmbient(st.settings.boardFx);
   current?.nets?.setSpeed(st.settings.trafficSpeed);
   current?.life?.setSpeed(st.settings.trafficSpeed);
+  lod?.setQuality(st.settings.graphicsQuality);
+  current?.life?.setDensity(STREET_DENSITY[st.settings.graphicsQuality]);
   if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
 });
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));

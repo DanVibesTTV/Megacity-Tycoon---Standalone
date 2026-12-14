@@ -47,6 +47,7 @@ export function mergeInPlace(root, animations = []) {
     if (parts.length < 2) continue;
     const geometry = mergeGeometries(geos, false);
     if (!geometry) continue;
+    geometry.userData.lod = geos.some((g) => g.userData.lod); // may be simplified far away (lod.js)
     let mesh;
     if (skeleton) {
       mesh = new THREE.SkinnedMesh(geometry, material);

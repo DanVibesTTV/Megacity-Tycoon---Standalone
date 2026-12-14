@@ -10,12 +10,14 @@
 //   const inst = createInstancer(stage.scene);
 //   inst.add(obj);     // after the prop is in the scene (its static, non-skinned mesh parts)
 //   inst.remove(obj);  // before or after it leaves the scene
+//   inst.setDetail(lod.detailFor); // far-away pools drawn simplified (lod.js)
 //   inst.dispose();
 //
 // Skinned (animated) meshes, multi-material meshes and parts marked userData.screen (billboard
 // screens, one material each) or userData.own are left as they are.
 
 import * as THREE from 'three';
+import { hook, simplified } from './lod.js';
 
 export function createInstancer(scene) {
   const root = new THREE.Group();
@@ -24,6 +26,7 @@ export function createInstancer(scene) {
   const pools = new Map(); // `${geometry.uuid}|${material.uuid}` → { geometry, material, mesh, parts: Set<Mesh> }
 
   const usable = (o) => o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && !Array.isArray(o.material)
+    && !Object.keys(o.geometry.morphAttributes).length
     && !o.userData.screen && !o.userData.own && !o.userData.instancedBy;
 
   function add(obj) {
@@ -57,7 +60,11 @@ export function createInstancer(scene) {
     return false;
   }
 
-  function update() {
+  let detailFor = null; // (radius, worldPoint) → 0..1, from lod.js; null = full detail
+  const _p = new THREE.Vector3();
+  const _cam = new THREE.Vector3();
+  function update(renderer, sc, camera) {
+    if (camera) _cam.setFromMatrixPosition(camera.matrixWorld);
     for (const pool of pools.values()) {
       const need = pool.parts.size;
       if (!pool.mesh || pool.mesh.instanceMatrix.count < need) {
@@ -70,7 +77,19 @@ export function createInstancer(scene) {
       }
       const mesh = pool.mesh;
       let n = 0;
-      for (const o of pool.parts) if (shown(o)) mesh.setMatrixAt(n++, o.matrixWorld);
+      let near = null, nearD = Infinity;
+      for (const o of pool.parts) {
+        if (!shown(o)) continue;
+        mesh.setMatrixAt(n++, o.matrixWorld);
+        if (detailFor) { _p.setFromMatrixPosition(o.matrixWorld); const d = _p.distanceToSquared(_cam); if (d < nearD) { nearD = d; near = o; } }
+      }
+      // Level of detail for the whole pool, from its copy nearest the camera (lod.js).
+      if (detailFor && near && pool.geometry.userData.lod) {
+        if (!pool.geometry.boundingSphere) pool.geometry.computeBoundingSphere();
+        _p.copy(pool.geometry.boundingSphere.center).applyMatrix4(near.matrixWorld);
+        const r = pool.geometry.boundingSphere.radius * near.matrixWorld.getMaxScaleOnAxis();
+        mesh.geometry = simplified(pool.geometry, detailFor(r, _p));
+      }
       if (n !== mesh.count || n) mesh.instanceMatrix.needsUpdate = true;
       mesh.count = n;
     }
@@ -81,6 +100,7 @@ export function createInstancer(scene) {
   return {
     add,
     remove,
+    setDetail(fn) { detailFor = fn; },
     // For tests and the FPS read-outs: how many parts each draw call stands for.
     stats: () => [...pools.values()].map((p) => ({ parts: p.parts.size, drawn: p.mesh?.count ?? 0 })),
     dispose() {
@@ -95,17 +115,3 @@ export function createInstancer(scene) {
   };
 }
 
-// Scene.onBeforeRender runs after the world matrices are updated and before anything is culled
-// or uploaded, so the copies are in place for that very frame. One hook per scene, shared.
-function hook(scene) {
-  if (!scene.userData.beforeRender) {
-    const fns = new Set();
-    const previous = scene.onBeforeRender;
-    scene.onBeforeRender = function (...args) {
-      previous?.apply(this, args);
-      for (const fn of fns) fn();
-    };
-    scene.userData.beforeRender = fns;
-  }
-  return scene.userData.beforeRender;
-}
