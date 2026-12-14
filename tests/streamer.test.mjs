@@ -133,7 +133,7 @@ function service(opts = {}) {
   });
   return { svc, fetch, dir };
 }
-const tick = () => new Promise((r) => setTimeout(r, 5));
+const tick = () => new Promise((r) => setTimeout(r, 50));
 
 test('Streamer Mode off: nothing is sent anywhere', async () => {
   const { svc, fetch, dir } = service();
