@@ -13,7 +13,7 @@ test('sanitizeSettings falls back to defaults for missing or bad values', () => 
   const s = sanitizeSettings({ windowMode: 'exclusive', resolution: { width: 10, height: 10 }, uiScale: 7, fpsCap: 59, sfxVolume: 'loud', muted: 'yes' });
   assert.deepEqual(s, { ...DEFAULT_SETTINGS });
   const ok = sanitizeSettings({ windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144 });
-  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144, sfxVolume: 0.8, musicVolume: 0.5, muted: false, boardFx: true, trafficSpeed: 1 });
+  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144, sfxVolume: 0.8, musicVolume: 0.5, muted: false, boardFx: true, trafficSpeed: 1, showFps: false });
 });
 
 test('sanitizeSettings keeps the volume between 0 and 1 and the mute flag', () => {
@@ -64,6 +64,12 @@ test('sanitizeSettings keeps the board animations switch, on by default', () => 
   assert.equal(DEFAULT_SETTINGS.boardFx, true);
   assert.equal(sanitizeSettings({ boardFx: false }).boardFx, false);
   assert.equal(sanitizeSettings({ boardFx: 'no' }).boardFx, true);
+});
+
+test('sanitizeSettings keeps the FPS counter switch, off by default', () => {
+  assert.equal(DEFAULT_SETTINGS.showFps, false);
+  assert.equal(sanitizeSettings({ showFps: true }).showFps, true);
+  assert.equal(sanitizeSettings({ showFps: 1 }).showFps, false);
 });
 
 test('traffic speed: default 1, snapped to quarter steps and clamped', () => {

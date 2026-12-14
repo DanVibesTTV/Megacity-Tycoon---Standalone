@@ -10,7 +10,7 @@
 //
 // Use:
 //   import { mountSettings, openSettings, attachStage } from './src/settings/settings.js';
-//   await mountSettings();          // loads + applies settings, adds the ⚙ button, F10 / Alt+Enter
+//   await mountSettings();          // loads + applies settings, adds the ⚙ button, F10 / Alt+Enter / F3
 //   attachStage(stage);             // once the Three.js Stage exists
 //   openSettings();                 // e.g. from a menu button
 //
@@ -30,6 +30,7 @@ import {
 } from './display.js';
 import { describeUpdate } from './updates.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
+import { FpsMeter } from './fps-meter.js';
 
 const STORE_KEY = 'megacity.display.v1';
 const REVERT_SECONDS = 15;
@@ -41,6 +42,7 @@ let root = null;
 let listeners = new Set();
 let update = null;   // update state from the desktop app, or null (browser, or no updater)
 let keptVersion = null; // "Keep playing" was picked for this version
+const fps = new FpsMeter();
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -90,6 +92,8 @@ function apply() {
   const ui = uiScaleFor(state.settings.uiScale, window.innerWidth, window.innerHeight);
   document.documentElement.style.setProperty('--ui-scale', String(ui));
   document.documentElement.dataset.windowMode = state.settings.windowMode;
+  fps.setStage(stage);
+  fps.setVisible(state.settings.showFps);
   if (stage) {
     stage.setFpsCap?.(state.settings.fpsCap);
     stage.setPixelRatioRule?.(() => {
@@ -142,6 +146,10 @@ export async function mountSettings({ button = true, hotkeys = true } = {}) {
     window.addEventListener('keydown', (e) => {
       let handled = true;
       if (e.key === 'F10') root ? closeSettings() : openSettings();
+      else if (e.key === 'F3') {
+        // F3: FPS counter on/off (also in Settings → Display). Saved like the other settings.
+        commitInstant('showFps', !state.settings.showFps);
+      }
       else if ((e.key === 'Enter' && e.altKey) || e.key === 'F11') {
         // Alt+Enter / F11: fullscreen ⇄ windowed, as in most PC games.
         commit({ ...state.settings, windowMode: state.settings.windowMode === 'windowed' ? 'fullscreen' : 'windowed' }).then(render);
@@ -230,6 +238,9 @@ function render() {
         </label>
         <label class="settings-row"><span>Frame rate limit</span>
           <select data-set="fpsCap">${FPS_CAPS.map((v) => `<option value="${v}" ${draft.fpsCap === v ? 'selected' : ''}>${v ? `${v} FPS` : 'Unlimited'}</option>`).join('')}</select>
+        </label>
+        <label class="settings-row settings-check"><span>FPS counter</span>
+          <span><input type="checkbox" data-instant="showFps" ${draft.showFps ? 'checked' : ''}> Show frames per second (F3)</span>
         </label>
         <label class="settings-row settings-check"><span>Board animations</span>
           <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Turn lights and traffic on the property networks</span>
@@ -386,7 +397,7 @@ async function commitAudio(key, v) {
 
 // On/off switches that take effect at once, like the sound (no Apply needed).
 async function commitInstant(key, v) {
-  draft[key] = v;
+  if (draft) draft[key] = v; // F3 can toggle with the window closed
   await commit({ ...state.settings, [key]: v });
   render();
 }
@@ -465,7 +476,7 @@ function startRevert(previous) {
 }
 
 // Going back to the previous display settings leaves the sound as it is now.
-const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed });
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed, showFps: state.settings.showFps });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);

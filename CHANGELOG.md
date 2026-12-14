@@ -6,6 +6,9 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **FPS counter:** press **F3** (or tick **Settings → FPS counter**) for a small read-out in the
+  top-left corner: frames per second, average and worst frame time, and how much the board has to
+  draw. It shows "idle" while nothing on the board moves. Press **F3** again to hide it.
 - **Music by DanVibes:** the Megacity Theme now plays on a loop in the menus, and a match plays
   six more DanVibes tracks as a shuffled playlist. All tracks are at the same loudness, so none is
   suddenly louder than the others. Set it with **Settings → Music volume**; **Mute** silences

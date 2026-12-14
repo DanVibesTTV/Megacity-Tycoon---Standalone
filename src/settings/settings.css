@@ -76,3 +76,15 @@
 }
 @keyframes settings-spin { to { transform: rotate(360deg); } }
 .settings-progress-text { margin: 6px 0 0; color: #a59cb8; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+
+/* FPS counter (F3) */
+#fps-meter {
+  position: fixed; left: 8px; top: 8px; z-index: 95; pointer-events: none; user-select: none;
+  padding: 5px 8px; border-radius: 6px; background: rgba(10, 8, 16, .72); color: #cfc8dc;
+  font: 11px/1.35 ui-monospace, Consolas, monospace; white-space: nowrap;
+}
+#fps-meter b { font-size: 14px; color: #efeaf7; }
+#fps-meter .fps-dim { color: #8c829e; }
+#fps-meter.fps-good b { color: #4ade80; }
+#fps-meter.fps-ok b { color: #facc15; }
+#fps-meter.fps-bad b { color: #f87171; }
