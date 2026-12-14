@@ -33,6 +33,7 @@ import { simulateRest, hideSimulation } from './simulate-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
 import { createOnlineScreens } from '../net/online-view.js';
+import { streamerMatchStarted, streamerMatchEnded, streamerMatchLeft, streamerFollow, streamerQuiet } from '../streamer/streamer-mode.js';
 import { manifest } from './match.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
@@ -276,6 +277,8 @@ async function play(match, { net = null, client = null } = {}) {
   $('#btn-save').hidden = !!(net || client);   // online games aren't saved
   $('#btn-speed').hidden = !!client;            // the host's PC plays the bots
   if (net) wireHostEvents(token);
+  // Streamer Mode: alerts and the "Who wins?" prediction for games that run on this PC.
+  if (!client) streamerMatchStarted(match);
   logLines = [];
   if (net) addLog(`Online game · code ${net.code.slice(0, 3)} ${net.code.slice(3)}`, 'city');
   renderLog();
@@ -470,13 +473,16 @@ async function runSimulation(token) {
   renderDecision(null);
   const humansPlayed = match.players.some((p) => !p.bot);
   current.net?.setQuiet(true); // joined players get the result, not thousands of moves
+  streamerQuiet(true);          // and the stream gets the winner, not every simulated move
   const how = await simulateRest(match, { cancelled: () => token !== runToken, humansPlayed, onSlice: renderPlayers });
+  streamerQuiet(false);
   if (token !== runToken || how === 'cancelled') return;
   if (how === 'watch') {
     // Watch from where only bots were left: the same game (same dice), played out on the board.
     current.watch = true;
     current.match = match = Match.resume(before);
     current.net?.attach(match);
+    streamerFollow(match);
   }
   const rounds = match.state.round - from;
   const note = how === 'watch'
@@ -532,6 +538,7 @@ function finish(token) {
     const entry = match.history?.finish();
     if (entry && history.add(entry)) recorded = entry.id;
   } catch (err) { console.warn('[history]', err); }
+  if (!current.client) streamerMatchEnded(match);
   const res = match.results();
   const w = $('#winner');
   w.innerHTML = `<div class="menu-card win">
@@ -561,6 +568,7 @@ function winnerButtons() {
 }
 
 function quitView() {
+  streamerMatchLeft(); // left before the end: refunds the prediction (nothing once it ended)
   closePopup();
   hideSimulation();
   if (picker) picker = null;

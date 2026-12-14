@@ -127,6 +127,14 @@ The sound effects are the original game's (`renderer/audio.js`, copied unchanged
 coins, building, cards and a win jingle. They are synthesized with the Web Audio API, so there are no
 audio files and they work offline in the packaged app.
 
+### Streamer Mode
+
+Optional and off by default (**Settings → Streamer Mode**, desktop app). Sends game moments to
+Lumia Stream as alerts through the Stream Board Games Lumia plugin, and opens a "Who wins?" Twitch
+prediction with the players' names. Without Lumia, log in with Twitch (and optionally a bot
+account) and the game runs the prediction and posts in chat itself. The Lumia key and Twitch logins
+are stored encrypted. Details: [docs/streamer-mode.md](docs/streamer-mode.md).
+
 ### 3D models
 
 The pawns (BOT BLAST R-325, walking from square to square), the Food & Supply trucks, the
@@ -179,9 +187,11 @@ The paths match the original repository, so changes there are easy to compare an
 | `src/local/city-life.js`, `traffic.js` | street life in the plaza: traffic, pedestrians, crates and set pieces |
 | `src/local/city-props.js`, `street-plan.js`, `billboard-screen.js` | street furniture, rooftop clutter, emote billboards with the glitch shader |
 | `src/local/credits.js` | Credits screen (model artists and licences) |
+| `src/streamer/`, `desktop/streamer/` | Streamer Mode: Lumia alerts, Twitch predictions and chat ([docs/streamer-mode.md](docs/streamer-mode.md)) |
 | `tests/` | Megacity rules tests and the local loop's tests |
 | `tools/sim-megacity.mjs` | bot balance simulator |
 | `tools/serve.mjs` | tiny static server (ES modules don't load from `file://`) |
 
-Left out on purpose: the Twitch/Lumia/Streamer.bot bridges, the chat-driven session, alerts and the
-companion app.
+Left out on purpose: the Twitch/Lumia/Streamer.bot bridges, the chat-driven session and the
+companion app. The game is never played through chat; the optional Streamer Mode only sends alerts,
+a prediction and chat lines out.

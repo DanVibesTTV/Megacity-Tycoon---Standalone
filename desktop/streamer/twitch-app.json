@@ -1,0 +1,4 @@
+{
+  "//": "Client ID of the Twitch app used for Streamer Mode's Twitch login (device code flow; registered at dev.twitch.tv as a Public client, so there is no client secret). Client IDs aren't secret. Streamers can override it under Settings, Streamer Mode, Advanced.",
+  "clientId": "v3evsfh6vk0aho5s7ipun9y7vx160w"
+}

@@ -5,13 +5,14 @@
 //
 // Run: npm run desktop
 
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
 import { readFileSync, writeFileSync, mkdirSync, renameSync, statSync, createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sanitizeSettings, effectiveResolution, resolutionsFor } from '../src/settings/display.js';
 import { initUpdater, updateInfo, checkForUpdates, downloadUpdate, installUpdate } from './updater.js';
+import { StreamerService, registerStreamerIpc } from './streamer/service.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = normalize(join(here, '..'));
@@ -183,6 +184,22 @@ ipcMain.handle('update:check', () => checkForUpdates());
 ipcMain.handle('update:download', () => downloadUpdate());
 ipcMain.handle('update:install', () => installUpdate());
 
+// ── Streamer Mode (desktop/streamer/): Lumia alerts, Twitch predictions and chat. Off by default. ──
+
+let streamer = null;
+function startStreamerMode() {
+  let clientId = '';
+  try { clientId = JSON.parse(readFileSync(join(here, 'streamer', 'twitch-app.json'), 'utf8')).clientId ?? ''; } catch { /* no built-in client ID */ }
+  streamer = new StreamerService({
+    files: { config: join(app.getPath('userData'), 'streamer.json'), secrets: join(app.getPath('userData'), 'streamer-secrets.json') },
+    safeStorage,
+    builtInClientId: clientId,
+    onChange: (state) => win?.webContents.send('streamer:changed', state),
+  });
+  registerStreamerIpc(ipcMain, streamer);
+  streamer.start().catch((err) => console.error('[streamer] could not start:', err.message));
+}
+
 // ── app ──
 
 // Partial responses for Range requests (audio). net.fetch of a file:// URL ignores Range and
@@ -223,9 +240,11 @@ app.whenReady().then(() => {
   });
   settings = loadSettings();
   initUpdater((info) => win?.webContents.send('update:changed', info));
+  startStreamerMode();
   createWindow();
   screen.on('display-metrics-changed', () => { if (settings.windowMode !== 'windowed') applyWindowMode(); });
   app.on('activate', () => { if (!win) createWindow(); });
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => streamer?.close());

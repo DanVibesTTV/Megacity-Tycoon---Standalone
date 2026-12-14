@@ -31,6 +31,11 @@ import {
 import { describeUpdate } from './updates.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { FpsMeter } from './fps-meter.js';
+import { initStreamerMode, onStreamerState } from '../streamer/streamer-mode.js';
+import {
+  streamerPaneHtml, afterStreamerRender, handleStreamerClick, handleStreamerChange, handleStreamerInput,
+  setStreamerRerender, resetStreamerTab,
+} from '../streamer/streamer-tab.js';
 
 const STORE_KEY = 'megacity.display.v1';
 const REVERT_SECONDS = 15;
@@ -126,6 +131,10 @@ export async function mountSettings({ button = true, hotkeys = true } = {}) {
     update = await desktop.updates.get().catch(() => null);
     desktop.updates.onChange(onUpdate);
   }
+  // Streamer Mode (Lumia alerts, Twitch predictions): its own tab, saved by the desktop app.
+  await initStreamerMode();
+  setStreamerRerender(() => { if (tab === 'streamer') render(); });
+  onStreamerState(() => { if (root && tab === 'streamer') render(); });
   if (!desktop) document.addEventListener('fullscreenchange', () => {
     const mode = document.fullscreenElement ? 'fullscreen' : 'windowed';
     if (mode !== state.settings.windowMode) save({ ...state.settings, windowMode: mode }).then((s) => { state = s; apply(); render(); });
@@ -178,10 +187,11 @@ const TABS = [
   { id: 'graphics', name: 'Graphics' },
   { id: 'audio', name: 'Audio' },
   { id: 'game', name: 'Game' },
+  { id: 'streamer', name: 'Streamer Mode' },
 ];
 let tab = 'display';
 
-// tabId: open on that tab ('display', 'graphics', 'audio', 'game'); otherwise the last one used.
+// tabId: open on that tab ('display', 'graphics', 'audio', 'game', 'streamer'); otherwise the last one used.
 export function openSettings(tabId) {
   if (!state) return;
   if (TABS.some((t) => t.id === tabId)) tab = tabId;
@@ -231,6 +241,7 @@ export function closeSettings() {
   root?.remove();
   root = null;
   draft = null;
+  resetStreamerTab(); // forget a typed (or shown) Lumia key
 }
 
 function resolutionOptions() {
@@ -323,9 +334,13 @@ function render() {
         <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen · F3 shows the FPS counter · F1 opens the rules</p>
       </section>
 `,
+    streamer: streamerPaneHtml(),
   };
+  // Re-rendering replaces every element: keep the focus (and caret) where it was.
+  const focusId = document.activeElement?.id && root.contains(document.activeElement) ? document.activeElement.id : null;
+  const caret = focusId ? document.activeElement.selectionStart : null;
   root.innerHTML = `
-    <div class="settings-card ui-scaled">
+    <div class="settings-card ui-scaled${tab === 'streamer' ? ' settings-wide' : ''}">
       <header><h2>Settings</h2><button class="settings-x" data-act="close" title="Close (Esc)" aria-label="Close">✕</button></header>
       <nav class="settings-tabs" role="tablist" aria-label="Settings sections">
         ${tabs.map((t) => `<button role="tab" id="settings-tab-${t.id}" aria-selected="${t.id === tab}" aria-controls="settings-pane" tabindex="${t.id === tab ? 0 : -1}" class="settings-tab${t.id === tab ? ' on' : ''}" data-tab="${t.id}">${esc(t.name)}${t.id === 'game' && update && ['available', 'ready'].includes(update.status) ? '<i class="settings-dot" title="Update available"></i>' : ''}</button>`).join('')}
@@ -344,6 +359,12 @@ function render() {
         <button class="primary" data-act="apply" ${changed ? '' : 'disabled'}>Apply</button>
       </footer>`}
     </div>`;
+  if (tab === 'streamer') afterStreamerRender(root);
+  if (focusId) {
+    const el = root.querySelector(`#${CSS.escape(focusId)}`);
+    el?.focus();
+    if (caret != null) try { el.setSelectionRange(caret, caret); } catch { /* not a text field */ }
+  }
 }
 
 // ── updates (desktop app) ──
@@ -421,6 +442,7 @@ function audioValue(el) {
 const speedLabel = (v) => `${v}×`;
 
 function onInput(e) {
+  if (e.target.closest?.('#settings-pane') && tab === 'streamer') return void handleStreamerInput(e.target);
   if (e.target.dataset.traffic) {
     // Live while dragging (the vehicles speed up or slow down at once); saved on release.
     const v = Number(e.target.value);
@@ -456,6 +478,8 @@ async function commitInstant(key, v) {
 }
 
 function onChange(e) {
+  if (e.target.dataset.streamerSet) return void handleStreamerChange(e.target);
+  if (tab === 'streamer') return;
   if (e.target.dataset.audio) return void commitAudio(e.target.dataset.audio, audioValue(e.target));
   if (e.target.dataset.instant) return void commitInstant(e.target.dataset.instant, e.target.checked);
   if (e.target.dataset.traffic) return void commitInstant('trafficSpeed', Number(e.target.value));
@@ -476,6 +500,7 @@ async function onClick(e) {
   const btn = e.target.closest('button');
   if (!btn) return;
   if (btn.dataset.tab) { showTab(btn.dataset.tab); return; }
+  if (btn.dataset.streamer) { handleStreamerClick(btn); return; }
   if (btn.dataset.mode) {
     draft.windowMode = btn.dataset.mode;
     // Keep the chosen resolution if the new mode offers it; otherwise fall back to the closest one.
