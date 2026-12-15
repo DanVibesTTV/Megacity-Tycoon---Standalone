@@ -83,6 +83,14 @@ jobs:
             echo "::notice::Skipping itch.io: set the BUTLER_API_KEY secret and ITCH_TARGET variable to upload there."
             exit 0
           fi
+          # Accept the page address too (https://user.itch.io/game -> user/game), and drop stray spaces.
+          BUTLER_API_KEY="$(printf '%s' "$BUTLER_API_KEY" | tr -d '[:space:]')"
+          t="$(printf '%s' "$ITCH_TARGET" | tr -d '[:space:]')"
+          if [[ "$t" =~ ^(https?://)?([^./]+)\.itch\.io/([^/?#]+) ]]; then t="${BASH_REMATCH[2]}/${BASH_REMATCH[3]}"; fi
+          if ! [[ "$t" =~ ^[^/]+/[^/:]+$ ]]; then
+            echo "::error::ITCH_TARGET '$ITCH_TARGET' should look like user/game, e.g. danvibes/megacity-tycoon."; exit 1
+          fi
+          export BUTLER_API_KEY ITCH_TARGET="$t"
           curl -fsSL -o butler.zip https://broth.itch.zone/butler/windows-amd64/LATEST/archive/default
           mkdir -p itch && 7z x butler.zip -obutler -y > /dev/null
           ./butler/butler.exe -V
