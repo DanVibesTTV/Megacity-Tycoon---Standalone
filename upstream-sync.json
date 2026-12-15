@@ -1,7 +1,7 @@
 {
   "upstream": "DanVibesTTV/Twitch-Board-Games",
   "branch": "main",
-  "lastSyncedCommit": "df56f6c8595f050a1e01aa3ed106315987fe2a56",
-  "lastCheckedAt": "2026-12-11T12:40:00Z",
-  "note": "Seed commit. Updated by the daily rule sync, see docs/upstream-sync.md."
+  "lastSyncedCommit": "28c8fb491cd430268c6731aac8fbbc697ed17335",
+  "lastCheckedAt": "2026-12-15T06:50:25Z",
+  "note": "Updated by the daily rule sync, see docs/upstream-sync.md."
 }
