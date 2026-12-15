@@ -6,6 +6,15 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Bot personalities and difficulty:** every bot now has a personality and a difficulty, picked
+  on the setup screen (and by the host in the online lobby). Nine personalities, from
+  **DistrictKingBot** (grabs whole districts, takes over what's in the way) and
+  **BusinessTycoonBot** (corners one trade across the city) to the careful **LandlordBot** and
+  **IndexFundBot**: district control, type control or balanced, each aggressive, steady or
+  passive. **Easy** bots make mistakes and never offer trades, **Hard** bots keep cash for the
+  fees ahead, block what you need and gang up on the leader.
+- **Debug mode** (**Settings → Game**, or **F9**): a panel shows each bot's plan and every
+  decision it makes, with what it is trying to achieve and the numbers behind it.
 - **Streamer Mode** (optional, off by default): **Settings → Streamer Mode**. Takeovers,
   bankruptcies, the Backer Wheel, City Council events, trades and the winner become **Lumia Stream
   alerts** through the Stream Board Games plugin, and viewers can bet on the winner in a **"Who

@@ -7,6 +7,7 @@ import { RelayHost, RelayClient } from '../src/net/relay-transport.js';
 import { startRelayServer } from '../tools/relay/relay-server.mjs';
 import { Match, publicState } from '../src/local/match.js';
 import { DirectHost, DirectClient } from '../src/net/direct.js';
+import { personaById } from '../src/bots/personas.js';
 
 // A stand-in for the browser's RTCPeerConnection: two PCs whose offer/answer meet open a data
 // channel to each other (or never do, with blocked: true, like a strict router).
@@ -122,7 +123,15 @@ test('lobby: players join with the code, get colours, the host adds bots and pic
   await until(() => clients[1].lobby?.seats.length === 4 && clients[1].lobby.modeId === 'full');
   const seats = clients[1].lobby.seats;
   assert.deepEqual(seats.map((s) => s.kind), ['host', 'player', 'player', 'bot']);
-  assert.deepEqual(seats.map((s) => s.name), ['Dan', 'Friend 1', 'Friend 2', 'Bot Violet']);
+  assert.deepEqual(seats.slice(0, 3).map((s) => s.name), ['Dan', 'Friend 1', 'Friend 2']);
+  // A lobby bot gets a personality, named after it, at normal difficulty.
+  assert.equal(seats[3].name, personaById(seats[3].persona).name);
+  assert.equal(seats[3].level, 'normal');
+  const before = seats[3].name;
+  host.setBot(seats[3].id, { persona: 'district-aggressive', level: 'hard' });
+  await until(() => clients[1].lobby.seats[3].name !== before || before === 'DistrictKingBot');
+  assert.equal(clients[1].lobby.seats[3].name, 'DistrictKingBot');
+  assert.equal(clients[1].lobby.seats[3].level, 'hard');
   assert.equal(new Set(seats.map((s) => s.seat)).size, 4, 'every seat has its own colour');
   assert.equal(clients[0].you, seats[1].id);
   assert.ok(!JSON.stringify(seats).includes('client-id'), 'secret player ids are never sent to others');

@@ -8,6 +8,16 @@ import { RelayHost, RelayClient, DEFAULT_RELAY } from './relay-transport.js';
 import { cleanCode, formatCode } from './transport.js';
 import { DirectHost, DirectClient } from './direct.js';
 import { MODES, MIN_PLAYERS, MAX_PLAYERS } from '../local/match.js';
+import { PERSONAS, LEVELS } from '../bots/personas.js';
+
+// A lobby bot's personality and difficulty (the host changes them before the start).
+function botSelects(s) {
+  const e = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  return `<span class="bot-opts o-bot-opts">
+    <select class="persona" aria-label="Bot personality">${PERSONAS.map((p) => `<option value="${p.id}" ${p.id === s.persona ? 'selected' : ''} title="${e(p.blurb)}">${e(p.name)} · ${e(p.style.charAt(0).toUpperCase() + p.style.slice(1))}</option>`).join('')}</select>
+    <select class="level" aria-label="Bot difficulty">${LEVELS.map((l) => `<option value="${l.id}" ${l.id === s.level ? 'selected' : ''}>${e(l.name)}</option>`).join('')}</select>
+  </span>`;
+}
 
 const PREFS_KEY = 'megacity.online.v1';
 const LINK_TEXT = { direct: 'direct link', trying: 'connecting directly…', relay: 'via the server' };
@@ -105,7 +115,7 @@ export function createOnlineScreens({ el, version, toast, onHostStart, onClientS
       <div class="players">${lobby.seats.map((s) => `
         <div class="player-row o-seat" data-id="${s.id}">
           <button class="swatch" title="Change colour" style="--c:${esc(s.color)}"></button>
-          <div class="o-who"><b>${esc(s.name)}</b><small>${s.kind === 'host' ? 'you (host)' : s.kind === 'bot' ? 'bot' : s.connected ? `joined · ${LINK_TEXT[h.linkOf(s.id)] ?? 'connected'}` : 'connecting…'}</small></div>
+          <div class="o-who"><b>${esc(s.name)}</b>${s.kind === 'bot' && s.persona ? botSelects(s) : ''}<small>${s.kind === 'host' ? 'you (host)' : s.kind === 'bot' ? 'bot' : s.connected ? `joined · ${LINK_TEXT[h.linkOf(s.id)] ?? 'connected'}` : 'connecting…'}</small></div>
           ${s.kind === 'player' ? '<button class="o-kick" title="Remove this player from the game">Kick</button>' : s.kind === 'bot' ? '<button class="o-unbot" title="Remove this bot">Remove</button>' : '<span></span>'}
         </div>`).join('')}
       </div>
@@ -134,6 +144,8 @@ export function createOnlineScreens({ el, version, toast, onHostStart, onClientS
       if (kick) kick.onclick = () => h.kick(id);
       const unbot = row.querySelector('.o-unbot');
       if (unbot) unbot.onclick = () => h.removeBot(id);
+      row.querySelector('select.persona')?.addEventListener('change', (e) => h.setBot(id, { persona: e.target.value }));
+      row.querySelector('select.level')?.addEventListener('change', (e) => h.setBot(id, { level: e.target.value }));
     });
   }
 

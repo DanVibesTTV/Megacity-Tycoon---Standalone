@@ -158,6 +158,9 @@ export async function mountSettings({ button = true, hotkeys = true } = {}) {
       else if (e.key === 'F3') {
         // F3: FPS counter on/off (also in Settings → Display). Saved like the other settings.
         commitInstant('showFps', !state.settings.showFps);
+      } else if (e.key === 'F9') {
+        // F9: debug mode (the bots' decision log) on/off, also in Settings → Game.
+        commitInstant('debugMode', !state.settings.debugMode);
       }
       else if ((e.key === 'Enter' && e.altKey) || e.key === 'F11') {
         // Alt+Enter / F11: fullscreen ⇄ windowed, as in most PC games.
@@ -265,7 +268,7 @@ function render() {
     : 'In a browser tab the window size is the browser\'s. This sets the render resolution. Use the desktop app for real window sizes.';
   const changed = JSON.stringify(draft) !== JSON.stringify(state.settings);
   const left = revert ? Math.max(0, Math.ceil((revert.deadline - Date.now()) / 1000)) : 0;
-  const tabs = TABS.filter((t) => t.id !== 'game' || desktop || update || hasFeedbackForm());
+  const tabs = TABS;
   if (!tabs.some((t) => t.id === tab)) tab = tabs[0].id;
   const panes = {
     display: `
@@ -330,8 +333,15 @@ function render() {
       </section>` : ''}
       ${update ? `<section class="settings-updates">${updatesHtml()}</section>` : ''}
       <section>
+        <h3>Debug</h3>
+        <label class="settings-row settings-check"><span>Debug mode</span>
+          <span><input type="checkbox" data-instant="debugMode" ${draft.debugMode ? 'checked' : ''}> Show the bots' decision log during games (F9)</span>
+        </label>
+        <p class="settings-hint">What each bot picks, what it is trying to achieve, and the numbers behind it. Online, only the host sees it.</p>
+      </section>
+      <section>
         <h3>Keys</h3>
-        <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen · F3 shows the FPS counter · F1 opens the rules</p>
+        <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen · F3 shows the FPS counter · F9 debug mode · F1 opens the rules</p>
       </section>
 `,
     streamer: streamerPaneHtml(),
@@ -556,7 +566,7 @@ function startRevert(previous) {
 }
 
 // Going back to the previous display settings leaves the sound as it is now.
-const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed, showFps: state.settings.showFps, graphicsQuality: state.settings.graphicsQuality });
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed, showFps: state.settings.showFps, debugMode: state.settings.debugMode, graphicsQuality: state.settings.graphicsQuality });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);

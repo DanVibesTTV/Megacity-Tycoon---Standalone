@@ -147,9 +147,36 @@ export const DEFAULT_RULES = {
   glitchSeconds: 20,
   tradeSeconds: 20,
   botProfiles: null,         // per seat: 'district' | 'type' | 'mixed' | 'random' (default mixed)
+  botPersonas: null,         // standalone: per seat { focus, style, level } (see BOT_FOCUS below), or null
 };
 
 const CASH_STEPS = [0, 50, 100, 200, -50, -100, -200]; // + = proposer pays the rival
+
+// Standalone bot personalities (docs/bots.md). Plain numbers, so a port (Godot) can copy them.
+// focus: what a bot values. dW/tW weigh district and type progress, build/tier weigh apartments
+// against type upgrades in the build phase. 'mixed' is the balanced bot (and the old default).
+export const BOT_FOCUS = {
+  district: { dW: 1, tW: 0.2, build: 1.5, tier: 0.6 },
+  type: { dW: 0.2, tW: 1, build: 0.6, tier: 1.5 },
+  mixed: { dW: 0.7, tW: 0.7, build: 1, tier: 1 },
+};
+// style: how much risk a bot takes. reserve × the cash it keeps back; takeover × the price a takeover
+// must be worth; hurt: how much damage to the owner counts; deny: buying what a rival needs;
+// tradeMargin: least gain for offering a trade; fair: how even a trade must be to accept it;
+// bailRounds: pays bail up to this round; stake × how keen on stakes. steady = the original bot.
+export const BOT_STYLE = {
+  aggressive: { reserve: 0.75, takeover: 1, hurt: 0.7, deny: 0.4, tradeMargin: 25, fair: 0.8, bailRounds: 12, stake: 1.3 },
+  steady: { reserve: 1, takeover: 1.2, hurt: 0.5, deny: 0, tradeMargin: 40, fair: 1, bailRounds: 6, stake: 1 },
+  passive: { reserve: 1.6, takeover: 2, hurt: 0.3, deny: 0, tradeMargin: 70, fair: 1.3, bailRounds: 3, stake: 0.7 },
+};
+// level: how well a bot plays. noise: ± share on its cash reserve; slip: chance of a wrong call on a
+// decision; trades: offers trades; lookahead: keeps cash for the worst fee one roll ahead and
+// watches the leader; deny: extra weight on blocking rivals.
+export const BOT_LEVEL = {
+  easy: { noise: 0.4, slip: 0.2, trades: false, lookahead: false, deny: 0 },
+  normal: { noise: 0, slip: 0, trades: true, lookahead: false, deny: 0 },
+  hard: { noise: 0, slip: 0, trades: true, lookahead: true, deny: 0.6 },
+};
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -1189,8 +1216,51 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   }
 
   // ---------- bots ----------
+  // Standalone: bot personalities. A persona per seat ({ focus, style, level }, from
+  // src/bots/personas.js, passed in by botChoice/botDecide or set as rules.botPersonas) decides
+  // what a bot values (focus), how much risk it takes (style) and how well it plays (level).
+  // A seat without a persona plays as before: botProfiles focus, steady, normal.
+  // Bots never draw from the game's RNG for this (easy bots' slips come from botRoll, a hash of
+  // the position), so a bot's pick is the same on every replay. Doc: docs/bots.md.
   const profile = (g) => R.botProfiles?.[g] ?? 'mixed';
-  const reserve = () => 150 + 10 * Math.min(s.round, 10);
+  let botCtx = null; // { personas, notes, intent } while botDecide/botChoice runs
+  function persona(g) {
+    const z = botCtx?.personas?.[g] ?? R.botPersonas?.[g] ?? null;
+    let focus = z?.focus === 'balanced' ? 'mixed' : z?.focus;
+    if (!BOT_FOCUS[focus]) focus = profile(g);
+    return { focus, style: BOT_STYLE[z?.style] ?? BOT_STYLE.steady, level: BOT_LEVEL[z?.level] ?? BOT_LEVEL.normal };
+  }
+  // The decision log (debug mode): what the bot is after, and the numbers behind it.
+  const note = (t) => { botCtx?.notes?.push(t); };
+  const intent = (t) => { if (botCtx?.notes) botCtx.intent = t; };
+  // A number in [0, 1) fixed by the position (no RNG drawn): easy bots' slips and hesitation.
+  function botRoll(g, salt) {
+    const key = `${s.round}|${s.current}|${g}|${P(g).pos}|${P(g).cash}|${s.phase}|${s.dice?.join(',') ?? ''}|${salt}`;
+    let h = 2166136261;
+    for (let k = 0; k < key.length; k++) h = Math.imul(h ^ key.charCodeAt(k), 16777619);
+    h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13;
+    return (h >>> 0) / 4294967296;
+  }
+  const slips = (g, salt) => persona(g).level.slip > 0 && botRoll(g, salt) < persona(g).level.slip;
+  const leader = () => ranking()[0];
+
+  // Cash a bot keeps back. Hard bots also keep enough for the worst fee one roll ahead.
+  function reserve(g) {
+    const z = persona(g);
+    let r = (150 + 10 * Math.min(s.round, 10)) * z.style.reserve;
+    if (z.level.noise) r *= 1 + z.level.noise * (botRoll(g, 1) * 2 - 1);
+    if (z.level.lookahead) r = Math.max(r, danger(g) * 0.8);
+    return Math.round(r);
+  }
+  // The biggest fee g could owe on its next roll (rivals' squares 2–12 ahead).
+  function danger(g) {
+    let max = 0;
+    for (let k = 2; k <= 12; k++) {
+      const i = (P(g).pos + k) % 40;
+      if (s.owner[i] >= 0 && s.owner[i] !== g) max = Math.max(max, fee(i));
+    }
+    return max;
+  }
 
   function focusTypes(g) {
     const counts = TYPES.map((t, k) => ({ t, c: typeCount(g, t) * 10 + ((k + g) % 4 === 0 ? 2 : (k + g) % 4 === 2 ? 1 : 0) }));
@@ -1199,11 +1269,11 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
 
   // Strategic value of an ownership map for seat g (bots only); valueAs judges g through
   // another seat's eyes (a mixed view: bots don't know each other's plan).
-  const value = (g, owner) => valueWith(g, owner, profile(g));
+  const value = (g, owner) => valueWith(g, owner, persona(g).focus);
   const valueAs = (g, _judge, owner) => valueWith(g, owner, 'mixed');
   function valueWith(g, owner, pr) {
-    const dW = pr === 'district' ? 1 : pr === 'type' ? 0.2 : 0.7;
-    const tW = pr === 'type' ? 1 : pr === 'district' ? 0.2 : 0.7;
+    const dW = BOT_FOCUS[pr]?.dW ?? 0.7;
+    const tW = BOT_FOCUS[pr]?.tW ?? 0.7;
     let v = 0;
     for (let d = 0; d < 8; d++) {
       const sq = DISTRICT_SQUARES[d];
@@ -1219,11 +1289,29 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     return v;
   }
   const withSwap = (changes) => { const o = [...s.owner]; for (const [i, g] of changes) o[i] = g; return o; };
+  // How much the rival who wants square sq most would gain from it: { v, r } (r = -1: nobody).
+  function denial(g, sq) {
+    let best = { v: 0, r: -1 };
+    for (const r of alive()) {
+      if (r === g) continue;
+      const v = valueAs(r, g, withSwap([[sq, r]])) - valueAs(r, g, s.owner);
+      if (v > best.v) best = { v, r };
+    }
+    return best;
+  }
+  const districtLine = (g, d) => {
+    const mine = DISTRICT_SQUARES[d].filter((i) => s.owner[i] === g).length;
+    const theirs = DISTRICT_SQUARES[d].filter((i) => s.owner[i] >= 0 && s.owner[i] !== g).length;
+    return `${DISTRICTS[d].name} ${mine}/4${theirs ? `, rivals hold ${theirs}` : ''}`;
+  };
+  const typeLine = (g, t) => `${TYPE_NAMES[t]} ${typeCount(g, t)}/8`;
 
   const bestTrade = (g) => bestTradeWith(g, {});
   // Best offer for g, keeping whatever was already picked (rival, want, give).
   function bestTradeWith(g, fixed) {
     let best = null;
+    const margin = persona(g).style.tradeMargin;
+    const res = reserve(g);
     for (const r of fixed.rival != null ? [fixed.rival] : tradeRivals(g)) {
       for (const want of fixed.want != null ? [fixed.want] : tradable(r)) {
         if (completesFor(g, want)) continue;
@@ -1234,8 +1322,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
           const H = value(r, after) - value(r, s.owner);
           const seen = valueAs(g, r, after) - valueAs(g, r, s.owner); // my gain as the rival sees it
           for (const c of CASH_STEPS) {
-            if ((c > 0 && P(g).cash - c < reserve()) || (c < 0 && P(r).cash < -c)) continue;
-            if (H + c <= 0 || H + c < (seen - c) * 0.5 || G - c < 40) continue;
+            if ((c > 0 && P(g).cash - c < res) || (c < 0 && P(r).cash < -c)) continue;
+            if (H + c <= 0 || H + c < (seen - c) * 0.5 || G - c < margin) continue;
             if (!best || G - c > best.score) best = { rival: r, want, give, cash: c, score: G - c };
           }
         }
@@ -1245,58 +1333,109 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   }
 
   function botBuy(g, sq, price) {
-    const pr = profile(g);
+    const z = persona(g);
+    const pr = z.focus;
+    const q = SQUARES[sq];
     const left = P(g).cash - price;
-    if (left < 0) return false;
+    if (left < 0) { intent(`Can't afford ${q.name} (${price} cr)`); return false; }
     if (pr === 'random') return rng.next() < 0.5;
-    const completes = DISTRICT_SQUARES[SQUARES[sq].district].every((i) => i === sq || s.owner[i] === g);
-    if (pr === 'district') return left >= reserve() || (completes && left >= 50);
-    if (pr === 'type') return focusTypes(g).includes(SQUARES[sq].type) ? left >= 60 : left >= reserve() * 3;
-    return left >= reserve() || (value(g, withSwap([[sq, g]])) - value(g, s.owner) > price && left >= 60);
+    const res = reserve(g);
+    const completes = DISTRICT_SQUARES[q.district].every((i) => i === sq || s.owner[i] === g);
+    const gain = Math.round(value(g, withSwap([[sq, g]])) - value(g, s.owner));
+    let yes;
+    if (pr === 'district') yes = left >= res || (completes && left >= 50);
+    else if (pr === 'type') yes = focusTypes(g).includes(q.type) ? left >= 60 : left >= res * 3;
+    else yes = left >= res || (gain > price && left >= 60);
+    note(`${districtLine(g, q.district)} · ${typeLine(g, q.type)} · worth ${gain} to my plan`);
+    note(`${left} cr left after buying, reserve ${res}`);
+    const why = completes ? `Complete ${DISTRICTS[q.district].name}`
+      : pr === 'type' && focusTypes(g).includes(q.type) ? `Grow my ${TYPE_NAMES[q.type]} network`
+        : pr === 'district' ? `Build toward ${DISTRICTS[q.district].name}`
+          : `Add ${q.name} to the portfolio`;
+    intent(yes ? why : `Keep cash: ${q.name} isn't worth dropping below reserve`);
+    // Blocking: aggressive and hard bots buy what a rival badly wants.
+    const dw = z.style.deny + z.level.deny;
+    if (!yes && dw > 0 && left >= 60) {
+      const d = denial(g, sq);
+      const w = d.v * dw * (d.r === leader() ? 1.5 : 1);
+      if (d.r >= 0) note(`${name(d.r)} would gain ${Math.round(d.v)} from it${d.r === leader() ? ' (the leader)' : ''}`);
+      if (w >= price * 0.5) { yes = true; intent(`Block ${name(d.r)}: they need ${q.name}`); }
+    }
+    if (slips(g, 11)) { yes = !yes; intent(yes ? `Impulse buy: ${q.name}` : `Hesitates and passes on ${q.name}`); note('easy bot: a slip'); }
+    return yes;
   }
 
   function botTakeover(g, sq) {
-    const pr = profile(g);
+    const z = persona(g);
+    const pr = z.focus;
     const cost = takeoverCost(sq);
-    if (P(g).cash - cost < reserve() * 1.5) return false;
+    const q = SQUARES[sq];
+    if (P(g).cash - cost < reserve(g) * 1.5) { intent(`Too costly to take over ${q.name} (${cost} cr)`); return false; }
     if (pr === 'random') return rng.next() < 0.2;
     const o = s.owner[sq];
     const after = withSwap([[sq, g]]);
     const mine = value(g, after) - value(g, s.owner);
     const hurt = value(o, s.owner) - value(o, after);
-    return mine + hurt * 0.5 > cost * 1.2;
+    const hw = z.style.hurt + (z.level.lookahead && o === leader() ? 0.3 : 0);
+    let yes = mine + hurt * hw > cost * z.style.takeover;
+    note(`Gain ${Math.round(mine)}, hurts ${name(o)} by ${Math.round(hurt)}${o === leader() ? ' (the leader)' : ''}; price ${cost}`);
+    intent(yes ? `Take ${q.name} from ${name(o)}` : `Not worth ${cost} cr to take ${q.name}`);
+    if (slips(g, 12)) { yes = !yes; intent(yes ? `Rash takeover of ${q.name}` : `Misses the takeover of ${q.name}`); note('easy bot: a slip'); }
+    return yes;
   }
 
   function botBuild(g) {
-    const pr = profile(g);
-    const b = buildable(g).filter((i) => P(g).cash - buildPrice(g, i) >= reserve());
-    const u = upgradable(g).filter((t) => P(g).cash - R.tierCosts[s.bought[g][TYPES.indexOf(t)]] >= reserve());
+    const z = persona(g);
+    const pr = z.focus;
+    const res = reserve(g);
+    const b = buildable(g).filter((i) => P(g).cash - buildPrice(g, i) >= res);
+    const u = upgradable(g).filter((t) => P(g).cash - R.tierCosts[s.bought[g][TYPES.indexOf(t)]] >= res);
     const opts = decision().options;
     const idx = (pred) => opts.findIndex((o) => !o.disabled && o.data && pred(o.data));
     if (pr === 'random') {
       const live = opts.map((o, k) => k).filter((k) => !opts[k].disabled && opts[k].hidden && opts[k].data.act !== 'sell');
       return live.length && rng.next() < 0.4 ? rng.pick(live) : 3;
     }
-    if (s.tradeAvailable && tradeRivals(g).length && bestTrade(g)) return 4;
-    if (!opts[5].disabled && botPermit(g) != null) return 5;
-    if (R.stakes && !opts[6]?.disabled && botStake(g)) return 6;
+    if (z.level.trades && s.tradeAvailable && tradeRivals(g).length) {
+      const t = bestTrade(g);
+      if (t) { intent(`Trade with ${name(t.rival)} for ${sqName(t.want)}`); note(`Worth ${Math.round(t.score)} to me after cash`); return 4; }
+    }
+    if (!opts[5].disabled) {
+      const d = botPermit(g);
+      if (d != null) { intent(`Use the voucher on ${DISTRICTS[d].name}`); return 5; }
+    }
+    if (R.stakes && !opts[6]?.disabled && botStake(g)) { intent('Buy a stake in a rival'); return 6; }
     // Fee gained per credit spent: apartments on the costliest district, tiers on all owned of that type.
     const cands = [];
     for (const i of b) {
       const bse = base(i);
       const now = s.apts[i] ? R.aptMult[s.apts[i] - 1] : R.fullDistrictMult;
-      cands.push({ k: idx((x) => x.act === 'build' && x.i === i), gain: (bse * (R.aptMult[s.apts[i]] - now)) / buildPrice(g, i), kind: 'build' });
+      cands.push({ k: idx((x) => x.act === 'build' && x.i === i), gain: (bse * (R.aptMult[s.apts[i]] - now)) / buildPrice(g, i), kind: 'build', what: `apartment on ${sqName(i)}` });
     }
     for (const t of u) {
       const k = TYPES.indexOf(t);
       const step = R.tierBonus[s.bought[g][k]] - (s.bought[g][k] ? R.tierBonus[s.bought[g][k] - 1] : 0);
       const fees = TYPE_SQUARES[t].filter((i) => s.owner[i] === g).reduce((a, i) => a + base(i) * step, 0);
-      cands.push({ k: idx((x) => x.act === 'upgrade' && x.t === t), gain: (fees + (s.bought[g][k] === 2 ? 40 : 0)) / R.tierCosts[s.bought[g][k]], kind: 'tier' });
+      cands.push({ k: idx((x) => x.act === 'upgrade' && x.t === t), gain: (fees + (s.bought[g][k] === 2 ? 40 : 0)) / R.tierCosts[s.bought[g][k]], kind: 'tier', what: TIER_NAMES[t][s.bought[g][k]] });
     }
-    if (!cands.length) return 3;
-    const weight = (c) => c.gain * (pr === 'district' ? (c.kind === 'build' ? 1.5 : 0.6) : pr === 'type' ? (c.kind === 'tier' ? 1.5 : 0.6) : 1);
+    if (!cands.length) {
+      const all = buildable(g).length + upgradable(g).length;
+      intent(all ? `Save cash: building would drop below reserve ${res}` : 'Nothing to build: end the turn');
+      return 3;
+    }
+    const f = BOT_FOCUS[pr] ?? BOT_FOCUS.mixed;
+    const weight = (c) => c.gain * (c.kind === 'build' ? f.build : f.tier);
     cands.sort((a, b2) => weight(b2) - weight(a));
-    return cands[0].k;
+    if (slips(g, 13)) {
+      const pick = cands[Math.floor(botRoll(g, 14) * cands.length)];
+      if (botRoll(g, 15) < 0.5) { intent('Hesitates and saves the cash'); note('easy bot: a slip'); return 3; }
+      intent(`Builds on a whim: ${pick.what}`); note('easy bot: a slip');
+      return pick.k;
+    }
+    const c = cands[0];
+    intent(c.kind === 'build' ? `Raise fees: ${c.what}` : `Boost the network: ${c.what}`);
+    note(`${(c.gain * 100).toFixed(1)} cr more fee per 100 cr spent${cands.length > 1 ? `; ${cands.length - 1} other option${cands.length > 2 ? 's' : ''}` : ''}`);
+    return c.k;
   }
 
   // Which district permit a bot buys (district index or null).
@@ -1308,7 +1447,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   function botStake(g) {
     if (!stakeOpen(g) || profile(g) === 'random') return null;
     const price = stakePrice(g);
-    if (P(g).cash - price < reserve() * 2) return null;
+    if (P(g).cash - price < reserve(g) * 2) return null;
     const left = R.maxRounds ? Math.max(0, R.maxRounds - s.round + 1) : 15;
     let best = null;
     for (const o of stakeRivals(g)) for (const t of (R.stakeScope === 'all' ? ['all'] : TYPES)) {
@@ -1321,12 +1460,13 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     if (sw && best.target === s.stakes[g].target && best.type === s.stakes[g].type) return null;
     // In net-worth games the part of the price that counts toward net worth isn't lost.
     const cost = R.maxRounds && !sw ? price * (1 - R.stakeNetWorth) : price;
-    return (best.v - cur) * left * R.stakeBotValue >= cost ? best : null;
+    return (best.v - cur) * left * R.stakeBotValue * persona(g).style.stake >= cost ? best : null;
   }
 
   function botPermit(g) {
-    const pr = profile(g);
-    const cands = permitOptions(g).filter((d) => P(g).cash - permitCost(d) >= reserve());
+    const pr = persona(g).focus;
+    const res = reserve(g);
+    const cands = permitOptions(g).filter((d) => P(g).cash - permitCost(d) >= res);
     if (pr === 'random') return cands.length && rng.next() < 0.5 ? rng.pick(cands) : null;
     const ok = cands.filter((d) => {
       const mine = DISTRICT_SQUARES[d].filter((i) => s.owner[i] === g).length;
@@ -1348,6 +1488,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
       loss /= Math.max(it.value, 1);
       if (loss < bestLoss) { bestLoss = loss; best = k; }
     });
+    const it = items[best];
+    if (it) intent(`Raise cash: sell ${it.kind === 'apt' ? 'an apartment on ' : ''}${sqName(it.i)} (+${it.value} cr), the smallest loss to my plan`);
     return best;
   }
 
@@ -1384,26 +1526,64 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   function botLocalPick(g, d) {
     const best = (score) => d.options.reduce((b, o, k) => (score(o, k) > score(d.options[b], b) ? k : b), 0);
     switch (s.phase) {
-      case 'glitch': return best((o) => glitchHarm(o.data, s.pending.seat));
+      case 'glitch': intent(`Pick the Glitch card that hurts ${name(s.pending.seat)} most`); return best((o) => glitchHarm(o.data, s.pending.seat));
       case 'glitchTeleport': // land on own or unowned property, else anywhere but a rival's priciest fee
+        intent('Teleport somewhere safe or buyable');
         return best((o) => { const o2 = s.owner[o.data]; return o2 === g ? 2 : o2 === -1 && SQUARES[o.data].kind === 'property' ? (P(g).cash >= SQUARES[o.data].price ? 3 : 1) : o2 >= 0 ? -fee(o.data) : 0; });
-      case 'glitchSwap': return best((o) => P(o.data).cash);
+      case 'glitchSwap': intent('Swap cash with the richest player'); return best((o) => P(o.data).cash);
       case 'glitchCoin': return rng.int(0, 1);
-      case 'council': return best((o) => councilValue(o.data, g));
+      case 'council': intent('Pick the city event that helps me most'); return best((o) => councilValue(o.data, g));
       default: return 0;
     }
   }
 
-  function botChoice() {
+  // A one-line summary of what bot g is building toward (debug mode).
+  function botPlan(g, opts = {}) {
+    const prev = botCtx;
+    botCtx = { personas: opts.personas ?? null };
+    try {
+      const pr = persona(g).focus;
+      const ds = DISTRICTS.map((_, d) => d).filter((d) => DISTRICT_SQUARES[d].some((i) => s.owner[i] === g))
+        .sort((a, b) => DISTRICT_SQUARES[b].filter((i) => s.owner[i] === g).length - DISTRICT_SQUARES[a].filter((i) => s.owner[i] === g).length || b - a);
+      const ts = [...TYPES].sort((a, b) => typeCount(g, b) - typeCount(g, a)).filter((t) => typeCount(g, t));
+      const parts = [];
+      if (pr === 'type') parts.push(ts.length ? `Networks: ${ts.slice(0, 2).map((t) => typeLine(g, t)).join(', ')}` : 'Looking for a type to collect');
+      if (pr !== 'type') parts.push(ds.length ? `Districts: ${ds.slice(0, 2).map((d) => districtLine(g, d)).join('; ')}` : 'Looking for a district');
+      if (pr === 'mixed' && ts.length) parts.push(`Best type: ${typeLine(g, ts[0])}`);
+      parts.push(`reserve ${reserve(g)} cr`);
+      return parts.join(' · ');
+    } finally { botCtx = prev; }
+  }
+
+  // botChoice(opts) → option index. botDecide(opts) → { index, intent, notes } for the decision
+  // log. opts.personas: a persona per seat (null = the seat's default).
+  function botDecide(opts = {}) {
+    const prev = botCtx;
+    botCtx = { personas: opts.personas ?? null, notes: opts.explain === false ? null : [], intent: '' };
+    try {
+      const index = pickFor();
+      return { index, intent: botCtx.intent, notes: botCtx.notes ?? [] };
+    } finally { botCtx = prev; }
+  }
+  const botChoice = (opts = {}) => botDecide({ ...opts, explain: false }).index;
+
+  function pickFor() {
     const d = decision();
     if (!d) return 0;
     const g = d.seat ?? s.current;
     const p = P(g);
+    const z = persona(g);
     switch (s.phase) {
-      case 'jail': return p.bail ? 1 : s.round <= 6 && p.cash >= 250 ? 0 : 2;
+      case 'jail': {
+        const k = p.bail ? 1 : s.round <= z.style.bailRounds && p.cash >= 250 ? 0 : 2;
+        intent(k === 1 ? 'Use the Bail Chip' : k === 0 ? 'Pay bail: get back to buying early' : 'Wait it out in Detention: nothing to rush for');
+        return k;
+      }
       case 'reroll': {
         const to = (p.pos + s.dice[0] + s.dice[1]) % 40;
         const bad = to === 30 || (s.owner[to] >= 0 && s.owner[to] !== g && fee(to) >= 60);
+        if (slips(g, 21)) { intent('Keeps the roll without looking'); return 0; }
+        intent(bad ? `Reroll: ${SQUARES[to].name ?? 'that square'} would cost me` : 'Keep the roll');
         return bad ? 1 : 0;
       }
       case 'buy': return botBuy(g, s.pending.sq, s.pending.price) ? 0 : 1;
@@ -1411,7 +1591,10 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
       case 'transit': return 0;
       case 'pickCard': {
         const [a, b] = s.pending.cards;
-        return (CARD_VALUE[b] ?? 0) > (CARD_VALUE[a] ?? 0) ? 1 : 0;
+        let k = (CARD_VALUE[b] ?? 0) > (CARD_VALUE[a] ?? 0) ? 1 : 0;
+        if (slips(g, 22)) k = 1 - k;
+        intent('Keep the better card');
+        return k;
       }
       case 'glitch': case 'glitchTeleport': case 'glitchSwap': case 'glitchCoin': case 'council':
         return R.local ? botLocalPick(g, d) : s.fallback;
@@ -1419,31 +1602,40 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
       case 'permit': {
         const d0 = botPermit(g);
         const k = d.options.findIndex((o) => o.data === d0 && !o.disabled);
+        intent(k >= 0 ? `Buy the ${DISTRICTS[d0].name} permit: apartments there` : 'No permit worth buying now');
         return k >= 0 ? k : d.options.length - 1;
       }
       case 'pickBuild': case 'pickTier': case 'pickSell': return d.options.length - 1;
-      case 'stakeRival': { const b = botStake(g); const k = b ? d.options.findIndex((o) => o.data === b.target && !o.disabled) : -1; return k >= 0 ? k : d.options.length - 1; }
+      case 'stakeRival': { const b = botStake(g); const k = b ? d.options.findIndex((o) => o.data === b.target && !o.disabled) : -1; if (b) intent(`Stake in ${name(b.target)}: a cut of their fees`); return k >= 0 ? k : d.options.length - 1; }
       case 'stakeType': { const b = botStake(g); return b && b.target === s.pending.target ? d.options.findIndex((o) => o.data === b.type && !o.disabled) : d.options.length - 1; }
       // botChoice never writes state (phones replay moves), so the plan is recomputed each step.
       case 'tradeRival': {
         const t = bestTrade(g);
+        if (t) intent(`Offer ${name(t.rival)} a trade`);
         return t ? d.options.findIndex((o) => o.data === t.rival) : d.options.length - 1;
       }
       case 'tradeWant': case 'tradeGive': case 'tradeCash': {
         const t = bestTradeWith(g, s.pending);
         const key = s.phase === 'tradeWant' ? 'want' : s.phase === 'tradeGive' ? 'give' : 'cash';
         const k = t ? d.options.findIndex((o) => o.data === t[key] && !o.disabled) : -1;
+        if (t) intent(`Trade: get ${sqName(t.want)}, give ${sqName(t.give)}${t.cash ? `, ${t.cash > 0 ? `add ${t.cash}` : `ask ${-t.cash}`} cr` : ''}`);
         return k >= 0 ? k : d.options.length - 1;
       }
       case 'tradeAnswer': {
         const { rival, want, give, cash } = s.pending;
-        if (profile(rival) === 'random') return rng.next() < 0.5 ? 0 : 1;
+        if (persona(rival).focus === 'random') return rng.next() < 0.5 ? 0 : 1;
         // Accept only fair-ish deals: my gain must be positive and at least half of what the
         // proposer gets (a rival completing a district is a threat, not a favour).
+        const zr = persona(rival);
         const after = withSwap([[want, s.current], [give, rival]]);
         const mine = value(rival, after) - value(rival, s.owner) + cash;
         const theirs = valueAs(s.current, rival, after) - valueAs(s.current, rival, s.owner) - cash;
-        return mine > 0 && mine >= theirs * 0.5 ? 0 : 1;
+        const fair = 0.5 * zr.style.fair * (zr.level.lookahead && s.current === leader() ? 1.6 : 1);
+        let yes = mine > 0 && mine >= theirs * fair;
+        note(`I gain ${Math.round(mine)}, ${name(s.current)} gains ${Math.round(theirs)}${s.current === leader() ? ' (the leader)' : ''}`);
+        intent(yes ? 'Accept: a fair deal for me' : mine <= 0 ? 'Refuse: it loses me value' : `Refuse: it helps ${name(s.current)} too much`);
+        if (slips(rival, 23)) { yes = !yes; intent(yes ? 'Accepts without thinking it through' : 'Refuses out of caution'); note('easy bot: a slip'); }
+        return yes ? 0 : 1;
       }
       case 'debt': return botSell(g, d.options.map((o) => o.data));
       default: return 0;
@@ -1525,7 +1717,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   return {
     get state() { return s; },
     rules: R,
-    decision, apply, botChoice, timeoutChoice, command, ranking,
+    decision, apply, botChoice, botDecide, botPlan, timeoutChoice, command, ranking,
     isDraw: () => false,
     sideVote, side,
     // Public line per seat for the HUD, dock and extension (core: game.seatStatus).
