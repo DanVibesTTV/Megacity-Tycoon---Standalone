@@ -22,11 +22,13 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh, metalRough } from '@gltf-transform/functions';
 import * as THREE from '../../vendor/three/three.module.js';
+import { lowPolyCar } from './low-poly-car.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../../assets/models');
 const SRC = process.argv[2];
-if (!SRC || !fs.existsSync(SRC)) {
+// `lowcars` alone needs no pack: it re-bakes the cars already in assets/models.
+if (process.argv[3] !== 'lowcars' && (!SRC || !fs.existsSync(SRC))) {
   console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
   process.exit(1);
 }
@@ -655,15 +657,15 @@ async function buildHongKong() {
 }
 
 // ── 11. Street traffic ──
-// Hover cars and a bike for the plaza streets (src/local/city-life.js drives them). Static, each
-// facing +Z, centred, standing on y = 0, `length` board units long. Lights glow (own colours).
+// Hover cars for the plaza streets (src/local/city-life.js drives them). Static, each facing +Z,
+// centred, standing on y = 0, `length` board units long. At the board's zoom a car is a few
+// pixels, so each is baked into a 68-triangle hull with a small texture (low-poly-car.mjs).
 const VEHICLES = {
-  CarBubble: { folder: 'air_bubble_hover_vehicle', drop: /^Plane\.004|^Empty/, turn: 180, length: 0.13, ratio: 0.03, heavy: 800 },
-  CarHover: { folder: 'free_cyberpunk_hovercar', drop: /^Plane\.(00[5789]|01\d)_0$/, turn: 0, length: 0.14, ratio: 0.3, heavy: 3000, specGloss: true },
-  CarCountach: { folder: 'sci-fi_hover_lamborghini_countach_animated', drop: /^$/, turn: 0, length: 0.13, ratio: 0.012, heavy: 600 },
-  CarViper: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper$/, turn: 0, length: 0.13, ratio: 0.08, heavy: 3000 },
-  CarViper2: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper 2$/, turn: 0, length: 0.13, ratio: 0.08, heavy: 3000 },
-  Bike: { folder: 'sci-fi_bike', drop: /^Plane(\.001)?_3[89]$/, turn: 90, length: 0.09, ratio: 0.05 },
+  CarBubble: { folder: 'air_bubble_hover_vehicle', drop: /^Plane\.004|^Empty/, turn: 180, length: 0.13 },
+  CarHover: { folder: 'free_cyberpunk_hovercar', drop: /^Plane\.(00[5789]|01\d)_0$/, turn: 0, length: 0.14, specGloss: true },
+  CarCountach: { folder: 'sci-fi_hover_lamborghini_countach_animated', drop: /^$/, turn: 0, length: 0.13 },
+  CarViper: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper$/, turn: 0, length: 0.13 },
+  CarViper2: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper 2$/, turn: 0, length: 0.13 },
 };
 async function buildVehicle(kind) {
   const v = VEHICLES[kind];
@@ -683,102 +685,36 @@ async function buildVehicle(kind) {
   const m = new THREE.Matrix4().makeScale(s, s, s).multiply(rotY(v.turn)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
   wrap(doc, kind, m).setExtras({ kind, credit: v.folder });
   for (const mat of doc.getRoot().listMaterials()) mat.setExtension('KHR_materials_emissive_strength', null);
-  // clustered per part (not after joining: whole cars collapse badly)
-  await finish(doc, `veh-${kind.toLowerCase()}.glb`, { size: 256, ratio: v.ratio, error: 0.01, heavy: v.heavy ?? 1500 });
+  await writeLowCar(doc, kind, { credit: v.folder });
   copyLicense(v.folder, v.folder);
 }
 const buildVehicles = async () => { for (const k of Object.keys(VEHICLES)) await buildVehicle(k); };
+async function writeLowCar(doc, kind, extras) {
+  const low = await lowPolyCar(doc, { name: kind, length: VEHICLES[kind].length, extras });
+  const bytes = await io.writeBinary(low);
+  fs.writeFileSync(path.join(OUT, `veh-${kind.toLowerCase()}.glb`), bytes);
+  console.log(`veh-${kind.toLowerCase()}.glb: ${(bytes.length / 1024).toFixed(1)} KB (low-poly)`);
+}
+// The cars as built before they were low-poly (already in assets/models): baked from those files.
+async function buildLowCars() {
+  for (const kind of Object.keys(VEHICLES)) {
+    const doc = await io.read(path.join(OUT, `veh-${kind.toLowerCase()}.glb`));
+    const root = doc.getRoot().listScenes()[0].listChildren()[0];
+    if (root?.getExtras().lowPoly) { console.log(`veh-${kind.toLowerCase()}.glb: already low-poly`); continue; }
+    await writeLowCar(doc, kind, { credit: root?.getExtras().credit ?? VEHICLES[kind].folder });
+  }
+}
 
-// ── 12. Rigged models: people, the walker vehicle, set pieces ──
+// ── 12. Rigged models: the walker vehicle, set pieces ──
 // Kept rigged with their own clips (renamed); the game scales them by their posed bounds
-// (src/local/models.js), so they are left at source scale here. People without a walk cycle
-// get one generated on their leg and arm bones (as for the pawn).
+// (src/local/models.js), so they are left at source scale here. (No people: too small to see at
+// the board's zoom.)
 const RIGGED = {
-  PersonF: { folder: 'fuse-orion-female-clothes-6', out: 'person-f.glb', walk: 'mixamo', clips: {} }, // faces −Z: turned in the game
-  PersonM: { folder: 'fuse_orion_male_clothes_1', out: 'person-m.glb', walk: 'mixamo', clips: {} },
-  Trooper: { folder: 'rodin_sci-fi_trooper_jj-01_with_gun_animated', out: 'person-trooper.glb', walk: 'cc', clips: { FBXExportClip_0: 'idle' }, ratio: 0.08, heavy: 1500 },
-  Hue: { folder: 'hue_unmasked', out: 'person-hue.glb', clips: { 'Armature|Idle': 'idle' }, ratio: 0.3 },
-  Fixer: { folder: 'fixer_robot', out: 'person-fixer.glb', clips: { 'Technician.005|ActionTestestest.003': 'idle' }, ratio: 0.3 },
   Walker: { folder: 'modular_vehicle_set_animation_test_low-poly', out: 'veh-walker.glb', clips: { 'Take 01': 'idle' }, ratio: 0.15, drop: /^Plane/ },
   Turret: { folder: 'sci-fi_turret_animated', out: 'set-turret.glb', clips: {}, ratio: 0.6 }, // its clip takes it apart: kept still
   Lift: { folder: 'rigged_sci-fi_lift_-_mobile_platform_-_elevator', out: 'set-lift.glb', clips: { Demo: 'idle' }, ratio: 0.1, heavy: 3000, dropMat: /mannequin/ },
   HoloBot: { folder: 'robot-playground', file: 'source/robot-playground.glb', out: 'set-holobot.glb', clips: { 'Take 001': 'idle' }, ratio: 0.5 },
-  Crate: { folder: 'small_sci-fi_crate_revamped', out: 'prop-crate.glb', clips: {}, ratio: 1 },
 };
-const WALK_BONES = {
-  mixamo: { thighL: 'LeftUpLeg', thighR: 'RightUpLeg', calfL: 'LeftLeg', calfR: 'RightLeg', footL: 'LeftFoot', footR: 'RightFoot',
-    armL: 'LeftArm', armR: 'RightArm', foreL: 'LeftForeArm', foreR: 'RightForeArm', spine: 'Spine1', tpose: true, prefix: 'mixamorig:' },
-  cc: { thighL: 'L_Thigh', thighR: 'R_Thigh', calfL: 'L_Calf', calfR: 'R_Calf', footL: 'L_Foot', footR: 'R_Foot',
-    armL: 'L_Upperarm', armR: 'R_Upperarm', foreL: 'L_Forearm', foreR: 'R_Forearm', spine: 'Spine01', prefix: 'CC_Base_' },
-};
-// An animation `name` rotating bones over `times` (seconds): moves = [bone, world axis, angle(phase)].
-function poseClip(doc, name, bone, moves, times, T) {
-  const anim = doc.createAnimation(name);
-  const buffer = doc.getRoot().listBuffers()[0];
-  const input = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(times)).setBuffer(buffer);
-  const byBone = new Map();
-  for (const [k, axis, fn] of moves) { const n = bone(k); if (!byBone.has(n)) byBone.set(n, []); byBone.get(n).push([axis, fn]); }
-  for (const [n, list] of byBone) {
-    const wq = new THREE.Quaternion();
-    worldOf(n).decompose(new THREE.Vector3(), wq, new THREE.Vector3());
-    const inv = wq.clone().invert();
-    const rest = new THREE.Quaternion(...n.getRotation());
-    const out = [];
-    for (const t of times) {
-      // world-space rotations applied in the bone's local frame: rest · (inv · R_world · w)
-      const R = new THREE.Quaternion();
-      for (const [axis, fn] of list) R.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, fn((t / T) * Math.PI * 2)));
-      const local = inv.clone().multiply(R).multiply(wq);
-      const q = rest.clone().multiply(local);
-      out.push(q.x, q.y, q.z, q.w);
-    }
-    const output = doc.createAccessor().setType('VEC4').setArray(new Float32Array(out)).setBuffer(buffer);
-    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
-    anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(n).setTargetPath('rotation').setSampler(sampler));
-  }
-}
-function addWalk(doc, rig) {
-  const B = WALK_BONES[rig];
-  const scene = doc.getRoot().listScenes()[0];
-  const bone = (k) => {
-    const re = new RegExp(`^${B.prefix}${B[k]}_\\d+$`);
-    const n = walk(scene).find((x) => re.test(x.getName()));
-    if (!n) throw new Error(`no bone ${B[k]}`);
-    return n;
-  };
-  const posOf = (n) => new THREE.Vector3().setFromMatrixPosition(worldOf(n));
-  const left = posOf(bone('thighL')).sub(posOf(bone('thighR'))).setY(0).normalize();
-  const up = new THREE.Vector3(0, 1, 0);
-  const fwd = new THREE.Vector3().crossVectors(left, up).normalize();
-  const deg = THREE.MathUtils.degToRad;
-  const T = 1.0, N = 24;
-  const times = Array.from({ length: N + 1 }, (_, k) => (k / N) * T);
-  const cos = Math.cos, sin = Math.sin, pos = (v) => Math.max(0, v);
-  // [bone, axis, angle(phase)]: swings about the body's left axis; T-posed arms come down about forward.
-  const moves = [
-    ['thighL', left, (ph) => -deg(28) * sin(ph)], ['thighR', left, (ph) => deg(28) * sin(ph)],
-    ['calfL', left, (ph) => deg(6 + 50 * pos(cos(ph)) ** 1.5)], ['calfR', left, (ph) => deg(6 + 50 * pos(cos(ph + Math.PI)) ** 1.5)],
-    ['footL', left, (ph) => -deg(10 * pos(cos(ph)))], ['footR', left, (ph) => -deg(10 * pos(cos(ph + Math.PI)))],
-    ['armL', left, (ph) => deg(20) * sin(ph)], ['armR', left, (ph) => -deg(20) * sin(ph)],
-    ['foreL', left, () => -deg(18)], ['foreR', left, () => -deg(18)],
-    ['spine', left, () => deg(4)],
-  ];
-  if (B.tpose) moves.push(['armL', fwd, () => -deg(72)], ['armR', fwd, () => deg(72)]);
-  poseClip(doc, 'walk', bone, moves, times, T);
-  // 'sit' (people only): thighs level, shins down, hands in the lap. The game lowers the body
-  // onto the bench (the hips don't move here).
-  if (B.tpose) {
-    poseClip(doc, 'sit', bone, [
-      ['thighL', left, () => -deg(86)], ['thighR', left, () => -deg(86)],
-      ['calfL', left, () => deg(86)], ['calfR', left, () => deg(86)],
-      ['armL', left, () => -deg(14)], ['armR', left, () => -deg(14)],
-      ['foreL', left, () => -deg(55)], ['foreR', left, () => -deg(55)],
-      ['spine', left, () => -deg(4)],
-      ['armL', fwd, () => -deg(76)], ['armR', fwd, () => deg(76)],
-    ], [0, 1], 1);
-  }
-  return Math.atan2(fwd.x, fwd.z);
-}
 async function buildRigged(kind) {
   const r = RIGGED[kind];
   const doc = await io.read(path.join(SRC, r.folder, r.file ?? 'scene.gltf'));
@@ -788,18 +724,16 @@ async function buildRigged(kind) {
   }
   if (r.drop) for (const n of walk(doc.getRoot().listScenes()[0])) if (r.drop.test(n.getName()) && n.getMesh() && !n.getSkin()) n.setMesh(null);
   if (r.dropMat) for (const n of walk(doc.getRoot().listScenes()[0])) if (n.getMesh()?.listPrimitives().some((p) => r.dropMat.test(p.getMaterial()?.getName() ?? ''))) { n.setMesh(null); n.setSkin(null); }
-  let facing = 0;
-  if (r.walk) facing = addWalk(doc, r.walk);
   const scene = doc.getRoot().listScenes()[0];
-  // Facing +Z: turn the whole rig under one root.
-  const root = wrap(doc, kind, new THREE.Matrix4().makeRotationY(-facing));
+  // One root over the whole rig.
+  const root = wrap(doc, kind, new THREE.Matrix4());
   root.setExtras({ kind, credit: r.folder });
   for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
   void scene;
   await finish(doc, r.out, { size: 256, ratio: r.ratio ?? 0.25, error: 0.01, heavy: r.heavy, skinned: true });
   copyLicense(r.folder, r.folder);
 }
-const buildPeople = async () => { for (const k of Object.keys(RIGGED)) await buildRigged(k); };
+const buildSets = async () => { for (const k of Object.keys(RIGGED)) await buildRigged(k); };
 
 // ── 13. The Last Pump: a neon filling station, one plaza lot ──
 async function buildPump() {
@@ -816,11 +750,9 @@ async function buildPump() {
   copyLicense(folder, folder);
 }
 
-// ── 14. Street furniture: bins, benches, path lights, streetlights, traffic lights ──
+// ── 14. Street furniture: path lights, streetlights, traffic lights ──
 // Static, centred, standing on y = 0, scaled so `fit` = [axis, board units]; facing +Z.
 const PROPS = {
-  Bin: { folder: 'sci-fi_trash_bin_dispos_systems', out: 'prop-bin.glb', fit: ['y', 0.045], ratio: 0.3 },
-  Bench: { folder: 'future_bench', out: 'prop-bench.glb', fit: ['x', 0.085], ratio: 1 },
   PathLight: { folder: 'sci-fi_path_light_pole_low_poly', out: 'prop-pathlight.glb', fit: ['y', 0.03], ratio: 1 },
   StreetLight: { folder: 'streetlight_sci_fi', out: 'prop-streetlight.glb', fit: ['y', 0.19], ratio: 0.02, heavy: 1500 },
   TrafficLight: { folder: 'kawaii_traffic_light', out: 'prop-trafficlight.glb', fit: ['x', 0.13], drop: /^Wires$/, ratio: 0.1, heavy: 1500 },
@@ -924,40 +856,11 @@ async function buildBillboards() {
   copyLicense(folder, 'talionis-billboards');
 }
 
-// ── 16. Rooftop clutter (SCI-FI Rooftops): antennas, water tanks, vents, little structures ──
-// A pick of the smaller pieces, each centred and standing on y = 0, all at one scale. The game
-// sets them on the flat roofs of the plaza's buildings (src/local/city-life.js).
-const ROOF_PIECES = ['ANT_1_1', 'ANT_1_5', 'ANT_1_10', 'ANT_2_13', 'ANT_3_8', 'WT_1', 'WT_2', 'WT_3', 'Vents_1', 'ST_1', 'STC_2', 'STC_3'];
-async function buildRooftops() {
-  const folder = 'sci-fi_rooftops';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  const scene = doc.getRoot().listScenes()[0];
-  const top = walk(scene).find((n) => n.getName() === 'GLTF_SceneRootNode').listChildren();
-  const pieceOf = new Map();
-  for (const n of top) {
-    const base = n.getName().split(/[./]Control/)[0];
-    if (!ROOF_PIECES.includes(base)) continue;
-    n.traverse((x) => { if (x.getMesh()) pieceOf.set(x, `Roof_${base}`); });
-  }
-  bakeTransforms(doc);
-  const g = regroup(doc, Object.fromEntries(ROOF_PIECES.map((k) => [`Roof_${k}`, (n) => pieceOf.get(n) === `Roof_${k}`])));
-  for (const [kind, node] of Object.entries(g)) { placePart(node, 0.022); node.setExtras({ ...node.getExtras(), kind, credit: folder }); }
-  // The pack ships no textures: plain painted metal and darker fittings.
-  for (const m of doc.getRoot().listMaterials()) {
-    m.setExtension('KHR_materials_emissive_strength', null);
-    const dark = m.getName() !== 'material_0';
-    m.setBaseColorTexture(null).setBaseColorFactor(dark ? [0.14, 0.15, 0.17, 1] : [0.3, 0.31, 0.34, 1]).setMetallicFactor(0.6).setRoughnessFactor(0.55);
-  }
-  await finish(doc, 'prop-rooftops.glb', { size: 512, ratio: 0.02, error: 0.02, heavy: 1200, joinMeshes: true });
-  copyLicense(folder, 'sci-fi-rooftops');
-}
-
 const only = process.argv[3]?.split(',');
 const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock,
-  hongkong: buildHongKong, vehicles: buildVehicles, people: buildPeople, pump: buildPump,
-  props: buildProps, billboards: buildBillboards, rooftops: buildRooftops };
+  hongkong: buildHongKong, vehicles: buildVehicles, sets: buildSets, pump: buildPump,
+  props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars };
 for (const k of Object.keys(PROPS)) jobs[`prop:${k}`] = () => buildProp(k);
 for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
 for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);
-for (const [name, job] of Object.entries(jobs)) if (only ? only.includes(name) : !name.includes(':')) await job();
+for (const [name, job] of Object.entries(jobs)) if (only ? only.includes(name) : !name.includes(':') && name !== 'lowcars') await job();

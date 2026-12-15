@@ -1,8 +1,7 @@
 // Where the plaza city's street furniture stands: streetlights along the runs, traffic lights
-// and bins at the junctions, benches, posters and crates along the kerbs, path lights in front
-// of the lots. Pure layout (no three.js), shared by city-life.js and the tests.
+// at the junctions, posters along the kerbs, path lights in front of the lots. Pure layout (no three.js), shared by city-life.js and the tests.
 //
-// Rotations turn a model that faces +Z (bench seats, light arms, poster fronts) to face the road.
+// Rotations turn a model that faces +Z (light arms, poster fronts) to face the road.
 
 import { roadTiles, ROAD_W, PLOTS } from './skyline-plan.js';
 
@@ -44,16 +43,6 @@ export function trafficLightSpots() {
       if (!j.dirs.includes(sz > 0 ? '+z' : '-z')) continue;
       out.push({ x: j.x + sx * (H + 0.012), z: j.z + sz * (H + 0.012), rot: sz > 0 ? 0 : Math.PI, junction: [j.x, j.z] });
     }
-  }
-  return out;
-}
-
-// Bins on the other corners of every junction.
-export function binSpots() {
-  const out = [];
-  for (const j of roadTiles().junctions) {
-    if (j.dirs.length < 2) continue;
-    for (const [sx, sz] of [[1, 1], [-1, -1]]) out.push({ x: j.x + sx * KERB, z: j.z + sz * KERB, rot: facing(-sx, -sz) });
   }
   return out;
 }

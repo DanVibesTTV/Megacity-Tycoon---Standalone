@@ -18,7 +18,7 @@
 //                               CitySmall, CityBridge, CityMega, CityDystopia, CityCyberpunk), lit windows in `color`; userData.size
 //   models.roadKit            → { RoadStraight, RoadCross, RoadT, RoadCurve, RoadCrossing, LightPole }: street tiles
 //   models.landmark(…) also gives the Hong Kong blocks (HK1 … HK6) and the filling station (CityPump)
-//   models.life()             → Promise of the street-life library (cars, people, set pieces, crates),
+//   models.life()             → Promise of the street-life library (cars, set pieces, street furniture),
 //                               loaded on demand: { make(kind) → { obj, mixer, clips } } (city-life.js)
 //   models.warmUp(lifeLib)    → Promise: pre-caches every model on the GPU once (loading screen)
 //   prefetchModels()          → starts reading the model files early (main menu); modelProgress()
@@ -50,26 +50,24 @@ const FILES = {
   hk: 'city-hk.glb',
   pump: 'city-pump.glb',
 };
-// Street life (traffic, people, set pieces): loaded after the game has started (models.life()).
+// Street life (traffic, set pieces, street furniture): loaded with the match (models.life()).
+// (Nothing smaller than a car: people, bikes, crates, bins, benches and rooftop clutter were
+// dropped, too small to see at the board's zoom. The cars are low-poly, ~70 triangles.)
 const LIFE_FILES = {
   CarBubble: 'veh-carbubble.glb', CarHover: 'veh-carhover.glb', CarCountach: 'veh-carcountach.glb',
-  CarViper: 'veh-carviper.glb', CarViper2: 'veh-carviper2.glb', Bike: 'veh-bike.glb', Walker: 'veh-walker.glb',
-  PersonF: 'person-f.glb', PersonM: 'person-m.glb', Trooper: 'person-trooper.glb', Hue: 'person-hue.glb', Fixer: 'person-fixer.glb',
-  Turret: 'set-turret.glb', Lift: 'set-lift.glb', HoloBot: 'set-holobot.glb', Crate: 'prop-crate.glb',
-  Bin: 'prop-bin.glb', Bench: 'prop-bench.glb', PathLight: 'prop-pathlight.glb', StreetLight: 'prop-streetlight.glb',
-  TrafficLight: 'prop-trafficlight.glb',
+  CarViper: 'veh-carviper.glb', CarViper2: 'veh-carviper2.glb', Walker: 'veh-walker.glb',
+  Turret: 'set-turret.glb', Lift: 'set-lift.glb', HoloBot: 'set-holobot.glb',
+  PathLight: 'prop-pathlight.glb', StreetLight: 'prop-streetlight.glb', TrafficLight: 'prop-trafficlight.glb',
 };
-// Files holding several kinds, one per top node (already at board scale): Billboard1…3,
-// Poster1…3, Roof_* (rooftop clutter).
-const LIFE_SETS = ['prop-billboards.glb', 'prop-rooftops.glb'];
+// Files holding several kinds, one per top node (already at board scale): Billboard1…3, Poster1…3.
+const LIFE_SETS = ['prop-billboards.glb'];
 // How each is fitted at run time (board units): length along its facing, height, or footprint.
 // turn: extra turn so it faces +Z.
 const LIFE_FIT = {
   CarBubble: { length: 0.14, width: 0.08 }, CarHover: { length: 0.14, width: 0.08 }, CarCountach: { length: 0.135, width: 0.08 },
-  CarViper: { length: 0.135, width: 0.08 }, CarViper2: { length: 0.135, width: 0.08 }, Bike: { length: 0.09, width: 0.06 },
+  CarViper: { length: 0.135, width: 0.08 }, CarViper2: { length: 0.135, width: 0.08 },
   Walker: { length: 0.24 },
-  PersonF: { height: 0.072, turn: Math.PI }, PersonM: { height: 0.075 }, Trooper: { height: 0.078 }, Hue: { height: 0.07 }, Fixer: { height: 0.085 },
-  Turret: { height: 0.3 }, Lift: { foot: 0.36 }, HoloBot: { foot: 0.36 }, Crate: { length: 0.05 },
+  Turret: { height: 0.3 }, Lift: { foot: 0.36 }, HoloBot: { foot: 0.36 },
 };
 const BASE = new URL('../../assets/models/', import.meta.url);
 
