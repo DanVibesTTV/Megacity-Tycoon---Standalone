@@ -121,3 +121,13 @@ hopping, and `setTower()` stacks the apartment modules (`aptLevel`, `aptY`, reco
 (`buildSkyline()`); `src/local/city-skyline.js` builds the plaza from the BuildSnap kit instead. Keep these hooks when porting renderer changes; without `models` the renderer
 behaves exactly like upstream. The models, their credits and how they are built:
 `assets/models/CREDITS.md`.
+
+## Bot personalities are standalone
+
+The bot section of `games/megacity/logic.js` (between `// ---------- bots ----------` and
+`timeoutChoice`) is extended here with personalities and difficulty (`BOT_FOCUS`, `BOT_STYLE`,
+`BOT_LEVEL`, `botDecide`, `botPlan`, `rules.botPersonas`; see docs/bots.md). A seat without a
+persona must keep playing exactly like upstream's bot. When upstream changes a bot rule, port it
+into the matching function and keep the persona hooks (`persona(g)`, `reserve(g)`, `intent`/`note`);
+run `node --test tests/bots.test.mjs` and list anything that does not fit under "Needs a decision".
+

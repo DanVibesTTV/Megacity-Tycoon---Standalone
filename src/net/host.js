@@ -20,6 +20,7 @@
 
 import { Emitter } from './transport.js';
 import { Match, SEATS, MODES, MAX_PLAYERS, MIN_PLAYERS, publicState } from '../local/match.js';
+import { PERSONAS, DEFAULT_LEVEL, personaById, levelById, isAutoName } from '../bots/personas.js';
 
 export const NET_PROTOCOL = 1;
 
@@ -78,6 +79,7 @@ export class OnlineHost extends Emitter {
       modeId: this.modeId,
       seats: this.seats.map((s) => ({
         id: s.id, name: s.name, seat: s.seat, kind: s.kind,
+        ...(s.kind === 'bot' && s.persona ? { persona: s.persona, level: s.level } : {}),
         color: SEATS.find((x) => x.id === s.seat)?.color,
         connected: s.kind !== 'player' || [...this.peers.values()].some((p) => p.id === s.id),
       })),
@@ -98,9 +100,32 @@ export class OnlineHost extends Emitter {
   addBot() {
     if (this.playing || this.seats.length >= MAX_PLAYERS) return false;
     const seat = this.#freeSeat();
-    this.seats.push({ id: this.nextId++, kind: 'bot', name: `Bot ${seat.name}`, seat: seat.id });
+    // A personality no other bot here has (src/bots/personas.js), at normal difficulty.
+    const used = new Set(this.seats.map((s) => s.persona));
+    const free = PERSONAS.filter((p) => !used.has(p.id));
+    const persona = (free.length ? free : PERSONAS)[Math.floor(Math.random() * (free.length || PERSONAS.length))];
+    this.seats.push({ id: this.nextId++, kind: 'bot', name: this.#botName(persona.id), seat: seat.id, persona: persona.id, level: DEFAULT_LEVEL });
     this.#lobbyChanged();
     return true;
+  }
+
+  // Changes a lobby bot's personality and/or difficulty: { persona, level }.
+  setBot(id, { persona, level } = {}) {
+    const s = this.seats.find((x) => x.id === id && x.kind === 'bot');
+    if (!s || this.playing) return;
+    if (personaById(persona) && persona !== s.persona) {
+      s.persona = persona;
+      if (isAutoName(s.name)) s.name = this.#botName(persona, s);
+    }
+    if (level) s.level = levelById(level).id;
+    this.#lobbyChanged();
+  }
+
+  // The persona's name, numbered when another seat has it already (DistrictKingBot 2).
+  #botName(persona, except = null) {
+    const base = personaById(persona).name;
+    const names = new Set(this.seats.filter((s) => s !== except).map((s) => s.name));
+    for (let n = 1; ; n++) { const name = n === 1 ? base : `${base} ${n}`; if (!names.has(name)) return name; }
   }
 
   removeBot(id) {
@@ -157,7 +182,7 @@ export class OnlineHost extends Emitter {
     if (this.seats.length < MIN_PLAYERS) throw new Error(`Megacity needs ${MIN_PLAYERS} players`);
     const match = Match.create({
       modeId: this.modeId,
-      players: this.seats.map((s) => ({ name: s.name, seat: s.seat, bot: s.kind === 'bot' })),
+      players: this.seats.map((s) => ({ name: s.name, seat: s.seat, bot: s.kind === 'bot', persona: s.persona, level: s.level })),
     });
     this.remote.clear();
     this.seats.forEach((s, g) => { if (s.kind === 'player') this.remote.set(g, s.clientId); });

@@ -48,6 +48,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   trafficSpeed: 1,
   // Small frames-per-second counter in a corner of the screen (F3 toggles it).
   showFps: false,
+  // Debug mode: the bots' decision log on the game screen (F9 toggles it).
+  debugMode: false,
   graphicsQuality: 'high',
 });
 
@@ -69,6 +71,7 @@ export function sanitizeSettings(raw) {
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
   if (typeof raw.boardFx === 'boolean') s.boardFx = raw.boardFx;
   if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
+  if (typeof raw.debugMode === 'boolean') s.debugMode = raw.debugMode;
   if (GRAPHICS_QUALITIES.some((q) => q.id === raw.graphicsQuality)) s.graphicsQuality = raw.graphicsQuality;
   if (Number.isFinite(raw.trafficSpeed)) {
     const v = Math.round(raw.trafficSpeed / TRAFFIC_SPEED.step) * TRAFFIC_SPEED.step;

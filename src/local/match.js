@@ -10,6 +10,7 @@
 import { createGame } from '../../games/megacity/logic.js';
 import { createRng } from '../../core/rng.js';
 import { MatchRecorder } from './history.js';
+import { botPersonaFor, levelById } from '../bots/personas.js';
 import manifest from '../../games/megacity/manifest.json' with { type: 'json' };
 
 export { manifest };
@@ -32,7 +33,10 @@ export class Match {
     const list = players.map((p, k) => {
       let seat = SEATS.find((s) => s.id === p.seat && !used.has(s.id)) ?? SEATS.find((s) => !used.has(s.id));
       used.add(seat.id);
-      return { name: cleanName(p.name, p.bot ? `Bot ${seat.name}` : `Player ${k + 1}`), bot: !!p.bot, seat: seat.id, color: seat.color };
+      const out = { name: cleanName(p.name, p.bot ? `Bot ${seat.name}` : `Player ${k + 1}`), bot: !!p.bot, seat: seat.id, color: seat.color };
+      // A bot's personality (src/bots/personas.js) and difficulty; none = the classic bot.
+      if (p.bot && p.persona) Object.assign(out, { persona: p.persona, level: levelById(p.level).id });
+      return out;
     });
     const mode = MODES.find((m) => m.id === modeId) ?? MODES[0];
     const rules = { ...(manifest.defaultRules ?? {}), ...(mode.rules ?? {}), ...extra };
@@ -78,6 +82,7 @@ export class Match {
     this.mode = MODES.find((m) => m.id === modeId) ?? MODES[0];
     this.moves = 0;
     this.listeners = new Map();
+    this.thoughts = []; // the bots' decision log (debug mode), newest last; not saved
   }
 
   on(type, fn) { (this.listeners.get(type) ?? this.listeners.set(type, new Set()).get(type)).add(fn); return () => this.listeners.get(type).delete(fn); }
@@ -114,11 +119,41 @@ export class Match {
     return !!o && !o.disabled;
   }
 
+  // Each seat's bot personality for the rules ({ focus, style, level } or null).
+  personas() { return this.players.map(botPersonaFor); }
+
   // The pick a bot (or the city) makes now.
   autoChoice(d = this.decision()) {
     if (!d) return -1;
-    if (d.seat == null) return this.game.timeoutChoice?.() ?? this.game.botChoice();
-    return this.game.botChoice();
+    if (d.seat == null) return this.game.timeoutChoice?.() ?? this.game.botChoice({ personas: this.personas() });
+    return this.game.botChoice({ personas: this.personas() });
+  }
+
+  // Like autoChoice, and for a bot also writes down why (the decision log in debug mode):
+  // { index, thought } where thought = { g, name, round, move, prompt, pick, intent, notes, plan }
+  // or null (the city decides). Thoughts are kept in this.thoughts and sent as 'thought'.
+  botMove(d = this.decision()) {
+    if (!d) return { index: -1, thought: null };
+    const g = this.deciderOf(d);
+    // Rolling the dice is not a choice: it isn't logged.
+    if (g == null || !this.game.botDecide || d.kind === 'roll') return { index: this.autoChoice(d), thought: null };
+    const personas = this.personas();
+    const r = this.game.botDecide({ personas });
+    const thought = {
+      g,
+      name: this.players[g].name,
+      round: this.state.round,
+      move: this.moves,
+      prompt: this.text(d.prompt ?? ''),
+      pick: this.text(d.options[r.index]?.label ?? ''),
+      intent: this.text(r.intent ?? ''),
+      notes: (r.notes ?? []).map((n) => this.text(n)),
+      plan: this.text(this.game.botPlan?.(g, { personas }) ?? ''),
+    };
+    this.thoughts.push(thought);
+    if (this.thoughts.length > 400) this.thoughts.splice(0, this.thoughts.length - 400);
+    this.emit('thought', thought);
+    return { index: r.index, thought };
   }
 
   // Options whose subject is board square sq, for clicking the board: [{ index, label }].

@@ -35,6 +35,8 @@ import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange
 import { createOnlineScreens } from '../net/online-view.js';
 import { streamerMatchStarted, streamerMatchEnded, streamerMatchLeft, streamerFollow, streamerQuiet } from '../streamer/streamer-mode.js';
 import { manifest } from './match.js';
+import { createBotLog } from '../bots/bot-log.js';
+import { PERSONAS, LEVELS, RANDOM_PERSONA, DEFAULT_LEVEL, personaById, resolveBots, isAutoName } from '../bots/personas.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
 const SETUP_KEY = 'megacity.setup.v1';
@@ -50,6 +52,7 @@ const store = {
 };
 
 const saves = new SaveSlots();
+const botLog = createBotLog(document.body); // debug mode (Settings → Game, F9)
 let speed = store.get(SPEED_KEY, 'normal') in SPEEDS ? store.get(SPEED_KEY, 'normal') : 'normal';
 
 // ── Setup screen ──
@@ -59,9 +62,9 @@ function defaultSetup() {
     modeId: MODES[0].id,
     players: [
       { name: 'Player 1', bot: false, seat: SEATS[0].id },
-      { name: 'Bot Cyan', bot: true, seat: SEATS[1].id },
-      { name: 'Bot Lime', bot: true, seat: SEATS[2].id },
-      { name: 'Bot Violet', bot: true, seat: SEATS[3].id },
+      { name: 'DistrictKingBot', bot: true, seat: SEATS[1].id, persona: 'district-aggressive', level: DEFAULT_LEVEL },
+      { name: 'BusinessTycoonBot', bot: true, seat: SEATS[2].id, persona: 'type-aggressive', level: DEFAULT_LEVEL },
+      { name: 'CityPlannerBot', bot: true, seat: SEATS[3].id, persona: 'balanced-steady', level: DEFAULT_LEVEL },
     ],
   };
 }
@@ -97,6 +100,7 @@ function renderMenu() {
               <button class="${p.bot ? '' : 'on'}" data-bot="0">Human</button><button class="${p.bot ? 'on' : ''}" data-bot="1">Bot</button>
             </div>
             <button class="remove" title="Remove" ${setup.players.length <= MIN_PLAYERS ? 'disabled' : ''}>✕</button>
+            ${p.bot ? botOptionsHtml(p, k) : ''}
           </div>`).join('')}
         </div>
         <div class="row-actions">
@@ -117,6 +121,25 @@ function renderMenu() {
         </div>
         <p class="note">One PC hosts and runs the game; friends join with a 6-digit code.</p>
       </section>
+    </div>`;
+}
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// A bot's personality and difficulty, under its name on the setup screen.
+function botOptionsHtml(p, k) {
+  const pz = personaById(p.persona);
+  const group = (focus, label) => `<optgroup label="${label}">${PERSONAS.filter((x) => x.focus === focus).map((x) => `
+    <option value="${x.id}" ${p.persona === x.id ? 'selected' : ''} title="${esc(x.blurb)}">${esc(x.name)} · ${esc(cap(x.style))}</option>`).join('')}</optgroup>`;
+  return `<div class="bot-opts">
+      <select class="persona" aria-label="Player ${k + 1} bot personality">
+        <option value="${RANDOM_PERSONA}" ${pz ? '' : 'selected'}>Random personality</option>
+        ${group('district', 'District control')}${group('type', 'Type control')}${group('balanced', 'Balanced')}
+      </select>
+      <select class="level" aria-label="Player ${k + 1} bot difficulty">
+        ${LEVELS.map((l) => `<option value="${l.id}" ${(p.level ?? DEFAULT_LEVEL) === l.id ? 'selected' : ''} title="${esc(l.hint)}">${esc(l.name)}</option>`).join('')}
+      </select>
+      <small>${esc(pz ? pz.blurb : 'A personality is picked when the game starts.')}</small>
     </div>`;
 }
 
@@ -148,9 +171,10 @@ function wireMenu() {
       const p = setup.players[k];
       const bot = t.dataset.bot === '1';
       const colour = SEATS.find((s) => s.id === p.seat)?.name;
-      if (bot && !p.bot && /^Player \d+$/.test(p.name)) p.name = `Bot ${colour}`;
-      if (!bot && p.bot && /^Bot /.test(p.name)) p.name = `Player ${k + 1}`;
+      if (bot && !p.bot && /^Player \d+$/.test(p.name)) p.name = personaById(p.persona)?.name ?? `Bot ${colour}`;
+      if (!bot && p.bot && isAutoName(p.name)) p.name = `Player ${k + 1}`;
       p.bot = bot;
+      p.level ??= DEFAULT_LEVEL;
       saveSetup();
       return renderMenu();
     }
@@ -176,11 +200,23 @@ function wireMenu() {
     }
     if (t.classList.contains('add') && setup.players.length < MAX_PLAYERS) {
       const s = freeSeat();
-      setup.players.push({ name: `Bot ${s.name}`, bot: true, seat: s.id });
+      setup.players.push({ name: `Bot ${s.name}`, bot: true, seat: s.id, persona: RANDOM_PERSONA, level: DEFAULT_LEVEL });
       saveSetup();
       return renderMenu();
     }
     if (t.classList.contains('start')) return newGame();
+  });
+  menu.addEventListener('change', (e) => {
+    const row = e.target.closest?.('.player-row');
+    if (!row || !e.target.matches('select.persona, select.level')) return;
+    const p = setup.players[Number(row.dataset.k)];
+    if (e.target.matches('.level')) p.level = e.target.value;
+    else {
+      p.persona = e.target.value;
+      if (isAutoName(p.name)) p.name = personaById(p.persona)?.name ?? `Bot ${SEATS.find((s) => s.id === p.seat)?.name}`;
+    }
+    saveSetup();
+    renderMenu();
   });
   menu.addEventListener('input', (e) => {
     if (!e.target.classList.contains('pname')) return;
@@ -193,7 +229,8 @@ function wireMenu() {
 // ── Starting and continuing ──
 
 function newGame() {
-  const match = Match.create({ players: setup.players, modeId: setup.modeId });
+  // Random personalities are settled now; bots keep the names their personalities give them.
+  const match = Match.create({ players: resolveBots(setup.players), modeId: setup.modeId });
   saves.remove('auto');
   play(match);
 }
@@ -274,6 +311,8 @@ async function play(match, { net = null, client = null } = {}) {
   if (token !== runToken) return;
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
   current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false, net, client };
+  // Debug mode: the bots' decision log. Only where the bots run (not on a joined player's PC).
+  botLog.follow(client ? null : match);
   $('#btn-save').hidden = !!(net || client);   // online games aren't saved
   $('#btn-speed').hidden = !!client;            // the host's PC plays the bots
   if (net) wireHostEvents(token);
@@ -376,7 +415,7 @@ async function loop(token) {
     } else {
       await wait(who === 'city' ? SPEEDS[speed].city : SPEEDS[speed].bot);
       if (!current?.net) await whenRulesClosed();
-      index = match.autoChoice(d);
+      index = who === 'bot' ? match.botMove(d).index : match.autoChoice(d);
       if (who === 'city') addLog(`The city decides: ${match.text(d.options[index]?.label ?? '')}`, 'city');
     }
     if (token !== runToken) return;
@@ -481,6 +520,7 @@ async function runSimulation(token) {
     // Watch from where only bots were left: the same game (same dice), played out on the board.
     current.watch = true;
     current.match = match = Match.resume(before);
+    botLog.follow(match);
     current.net?.attach(match);
     streamerFollow(match);
   }
@@ -579,6 +619,7 @@ function quitView() {
   try { current?.view.dispose(); } catch (err) { console.warn(err); }
   document.querySelectorAll('.mc-card').forEach((el) => el.remove());
   current?.offNet?.();
+  botLog.follow(null);
   current = null;
 }
 
@@ -917,6 +958,7 @@ onSettingsChange((st) => {
   lod?.setQuality(st.settings.graphicsQuality);
   current?.life?.setDensity(STREET_DENSITY[st.settings.graphicsQuality]);
   if (!st.settings.boardFx) current?.fx?.cancel(); // drops the rail colour of the turn in progress
+  botLog.setVisible(st.settings.debugMode);
 });
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
 
@@ -937,6 +979,7 @@ const online = createOnlineScreens({
 });
 
 await mountSettings({ button: false }); // loads and applies display settings; F10, Alt+Enter
+botLog.setVisible(getSettings().debugMode);
 applySound(getSettings());
 wireMenu();
 wirePanel();
