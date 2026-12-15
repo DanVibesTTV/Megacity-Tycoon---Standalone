@@ -1,8 +1,11 @@
-// Street life in the plaza city: hover cars driving the streets (traffic.js keeps them apart),
-// people walking the pavements, crates along the kerbs, and set pieces with their own people:
-// a cargo lift with its fixer robot, a hologram robot with an onlooker, a guarded turret and a
-// parked walker. Cars stand by the filling station once it is built. It all grows with the city
-// (skyline-plan.js cityLevel) and moves while board animations are on.
+// Street life in the plaza city: hover cars driving the streets (traffic.js keeps them apart)
+// and set pieces: a cargo lift, a hologram robot, a turret and a parked walker. Cars stand by
+// the filling station once it is built. It all grows with the city (skyline-plan.js cityLevel)
+// and moves while board animations are on.
+//
+// Nothing smaller than a car: people, bikes, crates, bins, benches and rooftop clutter were
+// left out, because at the board's zoom they are a few pixels and cost draw calls. The cars
+// themselves are low-poly (about 70 triangles, see tools/models/low-poly-car.mjs).
 //
 //   const life = createCityLife(stage, { lib });   // lib: await models.life()
 //   life.sync(game); life.setAnimated(on); life.setSpeed(mul); life.setDensity(d); life.setDetail(fn); life.dispose();
@@ -10,7 +13,7 @@
 // Kept out of games/megacity/renderer.js (synced from the stream version).
 
 import * as THREE from 'three';
-import { roadTiles, ROAD_W, PLOTS, skylinePlan, cityLevel } from './skyline-plan.js';
+import { PLOTS, skylinePlan, cityLevel } from './skyline-plan.js';
 import { createTraffic } from './traffic.js';
 import { createCityProps } from './city-props.js';
 import { createInstancer } from './instancer.js';
@@ -18,18 +21,14 @@ import { fullDetail } from './lod.js';
 
 const TOP = 0.402;          // the board's top face (as in city-skyline.js)
 const HOVER = 0.014;        // hover cars float this high
-const WALK_OFF = ROAD_W / 2 - 0.03;  // pavement line from a road's centre
-const CRATE_OFF = ROAD_W / 2 + 0.03; // crates stand just off the pavement
-const WALK_SPEED = 0.045;   // units/s
-const CARS = ['CarHover', 'CarBubble', 'CarViper', 'CarCountach', 'Bike', 'CarViper2'];
-const WALKERS = ['PersonF', 'Trooper', 'PersonM', 'PersonF', 'PersonM', 'Trooper'];
+const CARS = ['CarHover', 'CarBubble', 'CarViper', 'CarCountach', 'CarViper2'];
 
 // Set pieces: from city level `at` on. Spots are clear of the streets and lots.
 const PIECES = [
   { kind: 'Walker', at: 4, x: -4.2, z: -2.8, rot: 0.7 },
-  { kind: 'HoloBot', at: 6, x: 1.86, z: -4.3, rot: 0, crew: { kind: 'Hue', x: 1.98, z: -3.98, rot: Math.PI + 0.4 } },
-  { kind: 'Lift', at: 8, x: -1.86, z: -4.3, rot: Math.PI / 2, crew: { kind: 'Fixer', x: -1.98, z: -3.98, rot: Math.PI - 0.5 } },
-  { kind: 'Turret', at: 10, x: 4.28, z: -2.8, rot: -2.4, crew: { kind: 'Trooper', x: 4.02, z: -2.62, rot: -1.2, idle: true } },
+  { kind: 'HoloBot', at: 6, x: 1.86, z: -4.3, rot: 0 },
+  { kind: 'Lift', at: 8, x: -1.86, z: -4.3, rot: Math.PI / 2 },
+  { kind: 'Turret', at: 10, x: 4.28, z: -2.8, rot: -2.4 },
 ];
 // Cars waiting at the filling station's pumps (station-relative), once it is built.
 const PUMP_CARS = [{ kind: 'CarBubble', x: -0.15, z: 0.0, rot: 0 }, { kind: 'CarCountach', x: 0.15, z: 0.0, rot: Math.PI }];
@@ -49,7 +48,7 @@ export function createCityLife(stage, { lib, seed = 7 }) {
   root.name = 'cityLife';
   stage.scene.add(root);
   let animated = true, speedMul = 1, disposed = false, level = -1;
-  let density = 1, lastGame = null; // graphics quality: share of the cars and people (setDensity)
+  let density = 1, lastGame = null; // graphics quality: share of the cars (setDensity)
   const mixers = new Set();
 
   const spawn = (kind, parent = root) => {
@@ -75,8 +74,8 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     for (const c of traffic.cars) {
       const m = carModels.get(c.id);
       if (!m) continue;
-      const bob = m.kind === 'Bike' ? 0 : Math.sin(t * 2.3 + c.id * 1.7) * 0.004;
-      m.obj.position.set(c.x, TOP + (m.kind === 'Bike' ? 0.002 : HOVER) + bob, c.z);
+      const bob = Math.sin(t * 2.3 + c.id * 1.7) * 0.004;
+      m.obj.position.set(c.x, TOP + HOVER + bob, c.z);
       m.obj.rotation.y = c.heading;
     }
   }
@@ -91,52 +90,8 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     }
   }
 
-  // ── pavements: one walker per stretch of pavement, so nobody bumps into anybody ──
-  const strips = [];
-  for (const r of roadTiles().runs) {
-    if (r.len < 0.5) continue;
-    for (const side of [-1, 1]) {
-      const half = r.len / 2 - 0.04;
-      const a = r.alongX ? [r.x - half, r.z + side * WALK_OFF] : [r.x + side * WALK_OFF, r.z - half];
-      const b = r.alongX ? [r.x + half, r.z + side * WALK_OFF] : [r.x + side * WALK_OFF, r.z + half];
-      strips.push({ a, b, len: half * 2 });
-    }
-  }
+  // ── set pieces, the station's cars ──
   const rand = rng(seed);
-  for (let i = strips.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [strips[i], strips[j]] = [strips[j], strips[i]]; }
-  const people = []; // { m, strip, s, dir, turning }
-  function setPeople(n) {
-    n = Math.min(n, strips.length);
-    while (people.length > n) drop(people.pop().m);
-    while (people.length < n) {
-      const i = people.length;
-      const kind = WALKERS[i % WALKERS.length];
-      const m = spawn(kind);
-      if (!m) break;
-      m.clips.walk?.play();
-      if (m.clips.walk) m.clips.walk.time = rand();
-      people.push({ m, strip: strips[i], s: rand() * strips[i].len, dir: rand() < 0.5 ? 1 : -1, turn: 0 });
-    }
-  }
-  function placePeople(dt) {
-    for (const p of people) {
-      const { a, b, len } = p.strip;
-      if (p.turn > 0) p.turn = Math.max(0, p.turn - dt);
-      else {
-        p.s += p.dir * WALK_SPEED * dt;
-        if (p.s > len || p.s < 0) { p.s = Math.min(len, Math.max(0, p.s)); p.dir *= -1; p.turn = 0.5; }
-      }
-      const k = p.s / len;
-      const dx = (b[0] - a[0]) / len, dz = (b[1] - a[1]) / len;
-      p.m.obj.position.set(a[0] + (b[0] - a[0]) * k, TOP + 0.004, a[1] + (b[1] - a[1]) * k);
-      const want = Math.atan2(dx * p.dir, dz * p.dir);
-      const cur = p.m.obj.rotation.y;
-      const diff = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
-      p.m.obj.rotation.y = cur + diff * Math.min(1, dt * 8);
-    }
-  }
-
-  // ── set pieces, the station's cars, crates ──
   const pieces = new Map(); // index → [models]
   function setPieces(lvl) {
     PIECES.forEach((p, i) => {
@@ -151,15 +106,6 @@ export function createCityLife(stage, { lib, seed = 7 }) {
         const clip = m.clips.idle;
         if (clip) { clip.play(); clip.time = rand() * clip.getClip().duration; }
         list.push(m);
-      }
-      if (p.crew) {
-        const c = spawn(p.crew.kind);
-        if (c) {
-          c.obj.position.set(p.crew.x, TOP + 0.004, p.crew.z);
-          c.obj.rotation.y = p.crew.rot;
-          c.clips.idle?.play();
-          list.push(c);
-        }
       }
       pieces.set(i, list);
     });
@@ -188,46 +134,8 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     }).filter(Boolean);
   }
 
-  // Crates in little stacks along the kerbs, kept off the lots (built or not) and set pieces.
-  const crateSpots = [];
-  {
-    const r2 = rng(seed + 99);
-    const lots = PLOTS.map((p) => ({ x: p.x, z: p.z, r: p.kind === 'snap' ? 0.42 : 0.62 }));
-    const busySpots = [...lots, ...PIECES.map((p) => ({ x: p.x, z: p.z, r: 0.3 }))];
-    for (const r of roadTiles().runs) {
-      if (r.len < 0.7 || r2() < 0.35) continue;
-      const side = r2() < 0.5 ? -1 : 1;
-      const along = (r2() - 0.5) * (r.len - 0.3);
-      const x = r.alongX ? r.x + along : r.x + side * CRATE_OFF;
-      const z = r.alongX ? r.z + side * CRATE_OFF : r.z + along;
-      if (busySpots.some((b) => Math.hypot(b.x - x, b.z - z) < b.r)) continue;
-      crateSpots.push({ x, z, rot: (r.alongX ? 0 : Math.PI / 2) + (r2() - 0.5) * 0.4, n: 1 + Math.floor(r2() * 3) });
-    }
-  }
   const props = createCityProps(stage, { spawn, drop, instance: inst.add, top: TOP, seed: seed + 4,
-    busy: [...PIECES.map((p) => ({ x: p.x, z: p.z, r: 0.3 })), ...crateSpots.map((c) => ({ x: c.x, z: c.z, r: 0.1 }))] });
-  let crates = [];
-  function setCrates(lvl) {
-    const n = Math.min(crateSpots.length, Math.floor(lvl * 0.8));
-    while (crates.length > n) crates.pop().forEach(drop);
-    while (crates.length < n) {
-      const s = crateSpots[crates.length];
-      const stack = [];
-      for (let k = 0; k < s.n; k++) {
-        const m = spawn('Crate');
-        if (!m) break;
-        const h = m.obj.userData.height ?? 0.02;
-        // two side by side, a third on top
-        const off = k === 1 ? 0.03 : 0;
-        m.obj.position.set(s.x + Math.cos(s.rot) * off, TOP + 0.003 + (k === 2 ? h : 0), s.z - Math.sin(s.rot) * off);
-        m.obj.rotation.y = s.rot + (k === 2 ? 0.3 : 0);
-        inst.add(m.obj);
-        stack.push(m);
-      }
-      crates.push(stack);
-    }
-  }
-
+    busy: PIECES.map((p) => ({ x: p.x, z: p.z, r: 0.3 })) });
   // ── the clock ──
   let last = performance.now(), clock = 0, looping = false;
   function frame() {
@@ -239,7 +147,6 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     props.tick(clock, animated);
     if (dt > 0) {
       traffic.step(dt);
-      placePeople(dt);
       for (const m of mixers) m.update(dt);
     }
     placeCars(clock);
@@ -267,10 +174,8 @@ export function createCityLife(stage, { lib, seed = 7 }) {
       if (lvl === level) return;
       level = lvl;
       setCars(lvl ? Math.round(Math.min(12, 1 + Math.floor(lvl * 0.6)) * density) : 0);
-      setPeople(lvl ? Math.round(Math.min(10, 2 + Math.floor(lvl / 2)) * density) : 0);
       setPieces(lvl);
       setPumpCars(built);
-      setCrates(lvl);
       for (const m of mixers) m.update(0);
       frame();
       stage.invalidate?.();
@@ -280,12 +185,12 @@ export function createCityLife(stage, { lib, seed = 7 }) {
     // Moves everything on by `sec` seconds at once (screenshots, tests).
     advance(sec) {
       props.work(true);
-      for (let t = 0; t < sec; t += 1 / 30) { traffic.step(1 / 30); placePeople(1 / 30); for (const m of mixers) m.update(1 / 30); clock += 1 / 30; }
+      for (let t = 0; t < sec; t += 1 / 30) { traffic.step(1 / 30); for (const m of mixers) m.update(1 / 30); clock += 1 / 30; }
       placeCars(clock);
       props.tick(clock, animated);
       stage.invalidate?.();
     },
-    // Graphics quality: 1 = every car and walker, less on lower settings.
+    // Graphics quality: 1 = every car, fewer on lower settings.
     setDensity(d) {
       d = Math.max(0.2, Math.min(1, +d || 1));
       if (d === density) return;

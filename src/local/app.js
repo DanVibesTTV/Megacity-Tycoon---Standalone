@@ -338,7 +338,7 @@ async function play(match, { net = null, client = null } = {}) {
     current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, roadKit: models.roadKit, colors: seats.map((p) => p.color) });
     current.sky.setAnimated(getSettings().boardFx);
     current.sky.sync(match.game);
-    // Street life (traffic, people, set pieces): loaded and pre-cached with the rest above.
+    // Street life (traffic, set pieces, street furniture): loaded and pre-cached with the rest above.
     if (lifeLib) {
       current.life = createCityLife(st, { lib: lifeLib });
       current.life.setDetail(lod.detailFor);

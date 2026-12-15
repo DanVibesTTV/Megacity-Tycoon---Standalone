@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lightSpots, trafficLightSpots, binSpots, kerbSlots, pathLightSpots, KERB } from '../src/local/street-plan.js';
+import { lightSpots, trafficLightSpots, kerbSlots, pathLightSpots, KERB } from '../src/local/street-plan.js';
 import { roadTiles, ROAD_W, PLOTS } from '../src/local/skyline-plan.js';
 
 const near = (a, b, r) => Math.hypot(a.x - b.x, a.z - b.z) < r;
@@ -37,9 +37,6 @@ test('kerb props keep off the lots, the busy spots and each other', () => {
     assert.ok(!near(s, busy[0], busy[0].r));
     for (const p of PLOTS) assert.ok(!near(s, p, p.kind === 'snap' ? 0.42 : 0.62));
   }
-  // bins on junction corners, off the road
-  const js = roadTiles().junctions;
-  for (const b of binSpots()) assert.ok(js.some((j) => Math.abs(Math.abs(b.x - j.x) - KERB) < 1e-9 && Math.abs(Math.abs(b.z - j.z) - KERB) < 1e-9));
   assert.ok(KERB > ROAD_W / 2);
 });
 

@@ -122,7 +122,7 @@ export const MODEL_CREDITS = [
     source: 'https://sketchfab.com/3d-models/air-bubble-hover-vehicle-6253e35a96e34bd58a4e4caae90fa4c4',
     author: 'VertaScan', authorUrl: 'https://sketchfab.com/VertaScan',
     license: CC_BY,
-    changes: 'Scaled down, ground plane left out, textures resized and compressed, mesh simplified, animation left out.',
+    changes: 'Scaled down, ground plane left out, animation left out. Rebuilt as a low-poly shape (68 triangles) wearing a small texture baked from the model.',
   },
   {
     use: 'Street traffic',
@@ -130,7 +130,7 @@ export const MODEL_CREDITS = [
     source: 'https://sketchfab.com/3d-models/free-cyberpunk-hovercar-3205b1075bb44ffc826bce0c2a04d74c',
     author: 'Karol Miklas', authorUrl: 'https://sketchfab.com/karolmiklas',
     license: { name: 'CC BY-SA 4.0', url: 'https://creativecommons.org/licenses/by-sa/4.0/' },
-    changes: 'Scaled down, ground plane and exhaust sprites left out, materials converted to metal/roughness, textures resized and compressed, mesh simplified. This changed model is shared under the same licence (CC BY-SA 4.0).',
+    changes: 'Scaled down, ground plane and exhaust sprites left out, materials converted to metal/roughness. Rebuilt as a low-poly shape (68 triangles) wearing a small texture baked from the model. This changed model is shared under the same licence (CC BY-SA 4.0).',
   },
   {
     use: 'Street traffic',
@@ -138,7 +138,7 @@ export const MODEL_CREDITS = [
     source: 'https://sketchfab.com/3d-models/sci-fi-hover-lamborghini-countach-animated-dc9f2251e00a465e9032226351d95e85',
     author: 'CGMeller', authorUrl: 'https://sketchfab.com/CGMeller',
     license: CC_BY,
-    changes: 'Scaled down, door and hood animations left out, textures resized and compressed, mesh simplified.',
+    changes: 'Scaled down, door and hood animations left out. Rebuilt as a low-poly shape (68 triangles) wearing a small texture baked from the model.',
   },
   {
     use: 'Street traffic',
@@ -146,15 +146,7 @@ export const MODEL_CREDITS = [
     source: 'https://sketchfab.com/3d-models/upgraded-sci-fi-viper-568356109fb04d59bc66be12adbaccc5',
     author: 'Animated Fox 3D', authorUrl: 'https://sketchfab.com/Foxcatgaming2',
     license: CC_BY,
-    changes: 'The two cars split into separate files, display stands left out, scaled down, mesh simplified.',
-  },
-  {
-    use: 'Street traffic',
-    title: 'Sci-Fi Bike',
-    source: 'https://sketchfab.com/3d-models/sci-fi-bike-18bc57a58c0f464d8344fc7df96a3204',
-    author: 'Sultan_The2nd', authorUrl: 'https://sketchfab.com/Sultan_The2nd',
-    license: CC_BY,
-    changes: 'Scaled down, backdrop left out, animation left out, mesh simplified.',
+    changes: 'The two cars split into separate files, display stands left out, scaled down. Rebuilt as a low-poly shape (68 triangles) wearing a small texture baked from the model.',
   },
   {
     use: 'Parked walker vehicle',
@@ -163,46 +155,6 @@ export const MODEL_CREDITS = [
     author: '3DHaupt', authorUrl: 'https://sketchfab.com/dennish2010',
     license: CC_BY,
     changes: 'Floor left out, mesh simplified.',
-  },
-  {
-    use: 'Pedestrians',
-    title: '.Fuse-Orion-Female-Clothes-6',
-    source: 'https://sketchfab.com/3d-models/fuse-orion-female-clothes-6-74dbe1c176ee4c2bb58dbb4a0d5cc7c3',
-    author: 'Leonardo Carvalho', authorUrl: 'https://sketchfab.com/livrosparacriancas',
-    license: CC_BY,
-    changes: 'Walk animation added, textures resized and compressed, mesh simplified.',
-  },
-  {
-    use: 'Pedestrians',
-    title: '.Fuse Orion Male Clothes 1',
-    source: 'https://sketchfab.com/3d-models/fuse-orion-male-clothes-1-829016745f4c430ea7597d20d3b1fda6',
-    author: 'Leonardo Carvalho', authorUrl: 'https://sketchfab.com/livrosparacriancas',
-    license: CC_BY,
-    changes: 'Walk animation added, textures resized and compressed, mesh simplified.',
-  },
-  {
-    use: 'Pedestrians, turret guard',
-    title: 'Rodin Sci-fi Trooper JJ-01 with Gun (animated)',
-    source: 'https://sketchfab.com/3d-models/rodin-sci-fi-trooper-jj-01-with-gun-animated-043f4dec01dc4f41a193d83df2ac516b',
-    author: 'Jungle Jim', authorUrl: 'https://sketchfab.com/jungle_jim',
-    license: CC_BY,
-    changes: 'Walk animation added, textures resized and compressed, mesh simplified.',
-  },
-  {
-    use: 'Hologram onlooker',
-    title: 'Hue Unmasked',
-    source: 'https://sketchfab.com/3d-models/hue-unmasked-90c848ae8fdf4d02b5ccb378885a1afe',
-    author: 'caseynotjones', authorUrl: 'https://sketchfab.com/caseynotjones',
-    license: CC_BY,
-    changes: 'Idle animation kept, textures resized and compressed, mesh simplified.',
-  },
-  {
-    use: 'Lift mechanic',
-    title: 'Fixer Robot',
-    source: 'https://sketchfab.com/3d-models/fixer-robot-b33d3ccdce18447fbe21b428659edb08',
-    author: 'Lagst', authorUrl: 'https://sketchfab.com/Lagst',
-    license: { name: 'Sketchfab Standard', url: 'https://sketchfab.com/licenses' },
-    changes: 'Textures resized and compressed, mesh simplified.',
   },
   {
     use: 'Plaza turret',
@@ -227,29 +179,6 @@ export const MODEL_CREDITS = [
     author: 'Hadrien59', authorUrl: 'https://sketchfab.com/Hadrien59',
     license: CC_BY,
     changes: 'Converted from FBX with three.js, textures resized and compressed, mesh simplified.',
-  },
-  {
-    use: 'Crates along the streets',
-    title: 'Small Sci-fi Crate [Revamped]',
-    source: 'https://sketchfab.com/3d-models/small-sci-fi-crate-revamped-6dde396c566f4f159abd1169a9f3fc3b',
-    author: 'Paul Cheeseburger', authorUrl: 'https://sketchfab.com/vasyapupkincr',
-    license: CC_BY,
-    changes: 'Shown closed, textures resized and compressed.',
-  },  {
-    use: 'Bins at the street corners',
-    title: 'Sci-Fi Trash Bin [DispOS Systems]',
-    source: 'https://sketchfab.com/3d-models/sci-fi-trash-bin-dispos-systems-53803d916c814319927966d53fedfceb',
-    author: 'Oliver Triplett', authorUrl: 'https://sketchfab.com/OliverTriplett',
-    license: CC_BY,
-    changes: 'Shown still (no animation), simplified, textures resized and compressed.',
-  },
-  {
-    use: 'Benches along the streets',
-    title: 'Future Bench',
-    source: 'https://sketchfab.com/3d-models/future-bench-03e79f17bcd742e0927171d1c71fba20',
-    author: 'blue man group', authorUrl: 'https://sketchfab.com/bloobloo',
-    license: CC_BY,
-    changes: 'Scaled, textures resized and compressed.',
   },
   {
     use: 'Path lights in front of the buildings',
@@ -283,15 +212,7 @@ export const MODEL_CREDITS = [
     license: CC_BY,
     changes: 'The original posters removed: the displays show DanVibesTTV emotes with a glitch effect; frames plain metal.',
   },
-  {
-    use: 'Rooftop antennas, water tanks, vents and stairs',
-    title: 'SCI-FI Rooftops',
-    source: 'https://sketchfab.com/3d-models/sci-fi-rooftops-8f8a0ba6325a43afbdadd3c7687c953a',
-    author: 'Quadra3D', authorUrl: 'https://sketchfab.com/Quadra3D',
-    license: CC_BY,
-    changes: 'A selection of the pieces, heavily simplified, painted plain metal.',
-  },
-];
+  ];
 
 // All music is Daniel's own (DanVibesTTV), per Daniel (2026-12-13). Loudness-normalized and
 // re-encoded as Opus by tools/music/build-music.mjs.

@@ -6,6 +6,10 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Faster city on older PCs:** the plaza city no longer draws things too small to see at the
+  board's zoom (people, bikes, crates, bins, benches and rooftop clutter), and the street cars are
+  now simple low-poly shapes that keep each car's look. About a third fewer draw calls and close
+  to half the triangles in a late game, and a 12 MB smaller download.
 - **Bot personalities and difficulty:** every bot now has a personality and a difficulty, picked
   on the setup screen (and by the host in the online lobby). Nine personalities, from
   **DistrictKingBot** (grabs whole districts, takes over what's in the way) and
