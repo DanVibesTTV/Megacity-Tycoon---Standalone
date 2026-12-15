@@ -90,6 +90,11 @@ The code is `desktop/updater.js` ([electron-updater](https://www.electron.build/
 release text is filled from the version's `CHANGELOG.md` section, if there is one. To redo a
 release: **Actions → Release → Run workflow** with its tag.
 
+**itch.io:** the same workflow also uploads the installer to the itch.io page (channel `windows`,
+version from the tag) with [butler](https://itch.io/docs/butler/), once the repository has the
+secret `BUTLER_API_KEY` (an itch.io API key) and the variable `ITCH_TARGET` (`user/game`, from the
+page's address). Without them that step is skipped.
+
 The repository has to stay public, or players can't download releases. Updates are off when running
 from source (`MEGACITY_UPDATE_TEST=1 npm run desktop` checks the real releases anyway), and in
 copies not made by the installer. `npm run dist:steam` builds the Steam folder with updates turned

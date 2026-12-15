@@ -9,6 +9,11 @@
 # If the release text is left empty, the version's section of CHANGELOG.md is used, if there is one.
 # To redo a release (or one made before this workflow existed): Actions -> Release ->
 # Run workflow, with the release's tag.
+#
+# itch.io: the same installer is also uploaded to the itch.io page with butler, when the repo has
+# the secret BUTLER_API_KEY (an itch.io API key) and the variable ITCH_TARGET (user/game, e.g.
+# danvibes/megacity-tycoon). Without them the step is skipped and the release still works.
+# The upload goes to the "windows" channel, versioned with the tag.
 name: Release
 
 on:
@@ -68,3 +73,19 @@ jobs:
           if [ -z "${body//[[:space:]]/}" ] && node tools/release-notes.mjs "${{ steps.version.outputs.version }}" notes.md; then
             gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"
           fi
+      - name: Upload the installer to itch.io
+        shell: bash
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_TARGET: ${{ vars.ITCH_TARGET }}
+        run: |
+          if [ -z "$BUTLER_API_KEY" ] || [ -z "$ITCH_TARGET" ]; then
+            echo "::notice::Skipping itch.io: set the BUTLER_API_KEY secret and ITCH_TARGET variable to upload there."
+            exit 0
+          fi
+          curl -fsSL -o butler.zip https://broth.itch.zone/butler/windows-amd64/LATEST/archive/default
+          mkdir -p itch && 7z x butler.zip -obutler -y > /dev/null
+          ./butler/butler.exe -V
+          # Only the installer goes up, so the itch page offers one Windows download.
+          cp dist/Megacity-Tycoon-Setup-${{ steps.version.outputs.version }}.exe itch/
+          ./butler/butler.exe push itch "$ITCH_TARGET:windows" --userversion "${{ steps.version.outputs.version }}"
