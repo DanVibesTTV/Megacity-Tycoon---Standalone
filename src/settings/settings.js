@@ -31,6 +31,7 @@ import {
 import { describeUpdate } from './updates.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { FpsMeter } from './fps-meter.js';
+import { benchmarkPaneHtml, benchmarkAction } from '../bench/bench-tab.js';
 import { initStreamerMode, onStreamerState } from '../streamer/streamer-mode.js';
 import {
   streamerPaneHtml, afterStreamerRender, handleStreamerClick, handleStreamerChange, handleStreamerInput,
@@ -179,6 +180,8 @@ export function attachStage(s) { stage = s; apply(); }
 export function getSettings() { return state ? { ...state.settings } : { ...DEFAULT_SETTINGS }; }
 export function onSettingsChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export const isDesktopApp = () => !!desktop;
+// fn(now, renderMs) for every frame the 3D stage draws (the benchmark). Returns a stop function.
+export const onStageFrame = (fn) => fps.onFrame(fn);
 
 // ── settings window ──
 
@@ -306,6 +309,7 @@ function render() {
             <output class="settings-traffic-value">${speedLabel(draft.trafficSpeed)}</output>
           </span>
         </label>
+        ${benchmarkPaneHtml()}
 `,
     audio: `
         <label class="settings-row"><span>Effects volume</span>
@@ -520,6 +524,7 @@ async function onClick(e) {
     return;
   }
   if (btn.dataset.act?.startsWith('update-')) { updateAction(btn.dataset.act); return; }
+  if (btn.dataset.act?.startsWith('bench-')) { benchmarkAction(btn.dataset.act, { close: closeSettings }); return; }
   switch (btn.dataset.act) {
     case 'close': closeSettings(); break;
     case 'feedback': openFeedback(); break;

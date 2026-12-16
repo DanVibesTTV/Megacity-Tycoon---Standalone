@@ -31,7 +31,9 @@ import { openCredits } from './credits.js';
 import { history, openHistory } from './history-view.js';
 import { simulateRest, hideSimulation } from './simulate-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
-import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp } from '../settings/settings.js';
+import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp, onStageFrame } from '../settings/settings.js';
+import { BENCH, benchmarkMatch, frameStats, makeResult, anonymousSystem } from '../bench/benchmark.js';
+import { setBenchmarkRunner, recordResult } from '../bench/bench-tab.js';
 import { createOnlineScreens } from '../net/online-view.js';
 import { streamerMatchStarted, streamerMatchEnded, streamerMatchLeft, streamerFollow, streamerQuiet } from '../streamer/streamer-mode.js';
 import { manifest } from './match.js';
@@ -284,7 +286,8 @@ function showLoading() {
 }
 
 // net: hosting online (OnlineHost). client: joined someone's game (OnlineClient; match is its copy).
-async function play(match, { net = null, client = null } = {}) {
+// bench: the graphics benchmark (bots only, nothing saved or recorded), see benchLoop().
+async function play(match, { net = null, client = null, bench = false } = {}) {
   const token = ++runToken;
   if (current) quitView();
   document.body.classList.add('playing');
@@ -310,14 +313,14 @@ async function play(match, { net = null, client = null } = {}) {
   stopLoading();
   if (token !== runToken) return;
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
-  current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false, net, client };
+  current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false, net, client, bench };
   // Debug mode: the bots' decision log. Only where the bots run (not on a joined player's PC).
   botLog.follow(client ? null : match);
-  $('#btn-save').hidden = !!(net || client);   // online games aren't saved
-  $('#btn-speed').hidden = !!client;            // the host's PC plays the bots
+  $('#btn-save').hidden = !!(net || client || bench);   // online games aren't saved
+  $('#btn-speed').hidden = !!(client || bench);         // the host's PC plays the bots
   if (net) wireHostEvents(token);
   // Streamer Mode: alerts and the "Who wins?" prediction for games that run on this PC.
-  if (!client) streamerMatchStarted(match);
+  if (!client && !bench) streamerMatchStarted(match);
   logLines = [];
   if (net) addLog(`Online game · code ${net.code.slice(0, 3)} ${net.code.slice(3)}`, 'city');
   renderLog();
@@ -348,8 +351,153 @@ async function play(match, { net = null, client = null } = {}) {
       current.life.sync(match.game);
     }
   }
-  if (client) clientLoop(token);
+  if (bench) benchLoop(token);
+  else if (client) clientLoop(token);
   else loop(token);
+}
+
+// ── Benchmark (Settings → Graphics) ──
+// Six bots play a late game at fast speed for BENCH.seconds while the camera circles the city;
+// every frame the stage draws is timed. Nothing is saved, recorded or sent to Streamer Mode. The
+// result goes to the results file (desktop app) and the settings window opens on it.
+
+function runBenchmark() {
+  if (current?.net || current?.client) return;
+  autosaveNow(); // a game in progress can be continued from the menu afterwards
+  play(benchmarkMatch(), { bench: true });
+}
+
+setBenchmarkRunner({
+  run: runBenchmark,
+  blocked: () => (current?.net || current?.client ? 'Not during an online game.' : current?.bench ? 'The benchmark is running.' : null),
+});
+
+// The camera circles the board once in `ms`, in one-second steps so it stops with the run.
+function orbitCamera(st, ms, stopped) {
+  const axis = new THREE.Vector3(0, 1, 0);
+  const pos = st.camera.position.clone();
+  const target = st.target.clone();
+  const look = new THREE.Vector3();
+  const t0 = performance.now();
+  const place = () => {
+    const a = Math.min(1, (performance.now() - t0) / ms) * Math.PI * 2;
+    st.camera.position.copy(pos).applyAxisAngle(axis, a);
+    st.camera.lookAt(look.copy(target).applyAxisAngle(axis, a));
+  };
+  const step = () => {
+    if (stopped() || performance.now() - t0 >= ms) return;
+    st.animate(1000, place, (k) => k).then(step);
+  };
+  step();
+}
+
+function benchOverlay(onStop) {
+  const el = document.createElement('div');
+  el.id = 'bench-overlay';
+  el.className = 'ui-scaled';
+  el.innerHTML = '<b>Benchmark</b><span class="left"></span><span class="bar"><i></i></span><button title="Stop the benchmark (Esc)">Stop</button>';
+  el.querySelector('button').onclick = onStop;
+  document.body.append(el);
+  return {
+    set(text, part) {
+      el.querySelector('.left').textContent = text;
+      el.querySelector('i').style.width = `${Math.round(part * 100)}%`;
+    },
+    remove: () => el.remove(),
+  };
+}
+
+async function benchSystem() {
+  const info = (await window.megacityDesktop?.benchmark?.system?.().catch(() => null)) ?? {
+    cores: navigator.hardwareConcurrency, ramGb: navigator.deviceMemory, os: navigator.userAgentData?.platform ?? '',
+  };
+  try {
+    const gl = stage.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    info.gpuRenderer = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    info.gpuVendor = gl.getParameter(ext ? ext.UNMASKED_VENDOR_WEBGL : gl.VENDOR);
+  } catch { /* no WebGL info */ }
+  return anonymousSystem(info);
+}
+
+async function benchLoop(token) {
+  const { view } = current;
+  const start = current.match.save(); // played again from here if the game ends early
+  const warmMs = BENCH.warmupSeconds * 1000;
+  const totalMs = warmMs + BENCH.seconds * 1000;
+  const t0 = performance.now();
+  const times = [];
+  let measuring = false;
+  let done = false;
+  const stopFrames = onStageFrame((now) => { if (measuring) times.push(now); });
+  const overlay = benchOverlay(() => toMenu());
+  const timers = [
+    setTimeout(() => { measuring = true; }, warmMs),
+    setTimeout(() => { measuring = false; done = true; }, totalMs),
+    setInterval(() => {
+      const ms = performance.now() - t0;
+      overlay.set(ms < warmMs ? 'Getting ready…' : `${Math.max(0, Math.ceil((totalMs - ms) / 1000))} s left`, Math.min(1, ms / totalMs));
+    }, 250),
+  ];
+  overlay.set('Getting ready…', 0);
+  const cancelled = () => token !== runToken;
+  orbitCamera(stage, totalMs, () => cancelled() || done);
+  const sync = (game) => { current.nets.sync(game); current.sky?.sync(game); current.life?.sync(game); };
+  try {
+    while (!done && !cancelled()) {
+      let { match } = current;
+      const d = match.decision();
+      if (!d) {
+        // The game ended before the time was up: the same game again from the start.
+        current.match = match = Match.resume(start);
+        botLog.follow(match);
+        current.turnSeat = null;
+        try { await view.present([], match.game); } catch (err) { console.error('[present]', err); }
+        if (cancelled()) break;
+        sync(match.game);
+        continue;
+      }
+      turnStartFx();
+      view.showDecision(d, match.game);
+      renderPlayers();
+      renderDecision(d);
+      const who = match.controllerOf(d);
+      await wait(who === 'city' ? SPEEDS.fast.city : SPEEDS.fast.bot);
+      if (done || cancelled()) break;
+      const index = who === 'bot' ? match.botMove(d).index : match.autoChoice(d);
+      view.clearDecision?.();
+      let result;
+      try { result = match.choose(index); } catch (err) { console.warn(err); continue; }
+      for (const line of result.log) addLog(match.text(line));
+      presenting = true;
+      renderDecision(d, { busy: true });
+      renderPlayers();
+      try { await view.present(result.events, match.game); } catch (err) { console.error('[present]', err); }
+      presenting = false;
+      if (cancelled()) break;
+      sync(match.game);
+    }
+    while (!done && !cancelled()) await wait(100);
+  } finally {
+    stopFrames();
+    timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
+    overlay.remove();
+  }
+  if (cancelled()) return;
+  const s = getSettings();
+  const size = stage.renderer.getDrawingBufferSize(new THREE.Vector2());
+  const result = makeResult({
+    stats: frameStats(times),
+    settings: { quality: s.graphicsQuality, fpsCap: s.fpsCap, windowMode: s.windowMode, boardFx: s.boardFx },
+    render: { width: size.x, height: size.y },
+    system: await benchSystem(),
+    gameVersion,
+  });
+  await recordResult(result);
+  if (token !== runToken) return;
+  toMenu();
+  openSettings('graphics');
+  document.querySelector('#settings .settings-bench')?.scrollIntoView({ block: 'start' });
 }
 
 // Hosting: joined players come and go (the side panel shows who is away), and the server
@@ -770,7 +918,7 @@ function wirePanel() {
       }
       return toMenu();
     }
-    if (current && current.match.decision()) saves.put('auto', current.match.save());
+    if (current && !current.bench && current.match.decision()) saves.put('auto', current.match.save());
     toMenu();
   };
   const sp = $('#btn-speed');
@@ -780,6 +928,7 @@ function wirePanel() {
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'F1') { e.preventDefault(); toggleRules(rulesFor()); }
+    if (e.key === 'Escape' && current?.bench) { e.preventDefault(); toMenu(); } // stops the benchmark
   });
   window.addEventListener('keydown', (e) => {
     if (!current || !picker || rulesOpen() || e.target.closest?.('input, textarea')) return;
@@ -921,7 +1070,7 @@ function toast(text) {
 // Autosave whenever the page is about to go away (closing the window, or display settings
 // reopening it), so an unfinished game can always be continued.
 function autosaveNow() {
-  if (current && !current.net && !current.client && current.match.decision()) saves.put('auto', current.match.save());
+  if (current && !current.bench && !current.net && !current.client && current.match.decision()) saves.put('auto', current.match.save());
 }
 window.addEventListener('megacity:before-reload', autosaveNow);
 window.addEventListener('megacity:before-quit', autosaveNow);
