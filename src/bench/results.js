@@ -4,7 +4,7 @@
 
 export const RESULTS_FILE = 'benchmark-results.csv';
 export const LAST_RESULT_KEY = 'megacity.benchmark.v1';
-export const BENCH_VERSION = 1; // bump when the scenario changes: results of different versions don't compare
+export const BENCH_VERSION = 2; // 2: the warm-up waits for the frames to settle // bump when the scenario changes: results of different versions don't compare
 
 // Frame statistics from the timestamps (ms, e.g. requestAnimationFrame's) of the frames drawn.
 export function frameStats(times) {

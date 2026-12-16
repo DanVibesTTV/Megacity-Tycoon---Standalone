@@ -32,7 +32,7 @@ import { history, openHistory } from './history-view.js';
 import { simulateRest, hideSimulation } from './simulate-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp, onStageFrame } from '../settings/settings.js';
-import { BENCH, benchmarkMatch, frameStats, makeResult, anonymousSystem } from '../bench/benchmark.js';
+import { BENCH, benchmarkMatch, frameStats, makeResult, anonymousSystem, settled } from '../bench/benchmark.js';
 import { setBenchmarkRunner, recordResult } from '../bench/bench-tab.js';
 import { createOnlineScreens } from '../net/online-view.js';
 import { streamerMatchStarted, streamerMatchEnded, streamerMatchLeft, streamerFollow, streamerQuiet } from '../streamer/streamer-mode.js';
@@ -372,7 +372,8 @@ setBenchmarkRunner({
   blocked: () => (current?.net || current?.client ? 'Not during an online game.' : current?.bench ? 'The benchmark is running.' : null),
 });
 
-// The camera circles the board once in `ms`, in one-second steps so it stops with the run.
+// The camera circles the board, once every `ms`, until stopped() (in one-second steps). It also
+// keeps the stage drawing every frame, whatever else moves.
 function orbitCamera(st, ms, stopped) {
   const axis = new THREE.Vector3(0, 1, 0);
   const pos = st.camera.position.clone();
@@ -380,12 +381,12 @@ function orbitCamera(st, ms, stopped) {
   const look = new THREE.Vector3();
   const t0 = performance.now();
   const place = () => {
-    const a = Math.min(1, (performance.now() - t0) / ms) * Math.PI * 2;
+    const a = ((performance.now() - t0) / ms) * Math.PI * 2;
     st.camera.position.copy(pos).applyAxisAngle(axis, a);
     st.camera.lookAt(look.copy(target).applyAxisAngle(axis, a));
   };
   const step = () => {
-    if (stopped() || performance.now() - t0 >= ms) return;
+    if (stopped()) return;
     st.animate(1000, place, (k) => k).then(step);
   };
   step();
@@ -423,25 +424,36 @@ async function benchSystem() {
 async function benchLoop(token) {
   const { view } = current;
   const start = current.match.save(); // played again from here if the game ends early
-  const warmMs = BENCH.warmupSeconds * 1000;
-  const totalMs = warmMs + BENCH.seconds * 1000;
+  const minWarmMs = BENCH.warmupSeconds * 1000;
+  const maxWarmMs = BENCH.maxWarmupSeconds * 1000;
+  const runMs = BENCH.seconds * 1000;
   const t0 = performance.now();
+  const warmTimes = []; // frames of the warm-up: it ends once they have settled
   const times = [];
   let measuring = false;
+  let measureFrom = 0;
   let done = false;
-  const stopFrames = onStageFrame((now) => { if (measuring) times.push(now); });
+  const stopFrames = onStageFrame((now) => { (measuring ? times : warmTimes).push(now); });
   const overlay = benchOverlay(() => toMenu());
   const timers = [
-    setTimeout(() => { measuring = true; }, warmMs),
-    setTimeout(() => { measuring = false; done = true; }, totalMs),
     setInterval(() => {
-      const ms = performance.now() - t0;
-      overlay.set(ms < warmMs ? 'Getting ready…' : `${Math.max(0, Math.ceil((totalMs - ms) / 1000))} s left`, Math.min(1, ms / totalMs));
-    }, 250),
+      const now = performance.now();
+      const ms = now - t0;
+      if (!measuring && !done && ms >= minWarmMs && (ms >= maxWarmMs || settled(warmTimes, now))) {
+        measuring = true;
+        measureFrom = now;
+        timers.push(setTimeout(() => { measuring = false; done = true; }, runMs));
+      }
+      overlay.set(measuring ? `${Math.max(0, Math.ceil((runMs - (now - measureFrom)) / 1000))} s left` : 'Getting ready…',
+        measuring ? Math.min(1, (now - measureFrom) / runMs) : 0);
+    }, 100),
   ];
   overlay.set('Getting ready…', 0);
   const cancelled = () => token !== runToken;
-  orbitCamera(stage, totalMs, () => cancelled() || done);
+  // Warm-up: the far-away versions of every model in the city are made now (they would
+  // otherwise be made the first time each is seen), and the camera starts circling.
+  lod?.prepare();
+  orbitCamera(stage, runMs, () => cancelled() || done);
   const sync = (game) => { current.nets.sync(game); current.sky?.sync(game); current.life?.sync(game); };
   try {
     while (!done && !cancelled()) {

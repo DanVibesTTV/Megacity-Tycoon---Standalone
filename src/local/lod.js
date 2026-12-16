@@ -113,6 +113,19 @@ export function createLod(stage, quality = 'high') {
 
   return {
     setQuality(q) { levels = LOD_LEVELS[q] ?? LOD_LEVELS.high; stage.invalidate?.(); },
+    // Makes the simplified versions of every big model mesh in `root` for this quality now, so
+    // none has to be made mid-game the first time it is far enough away (a hitch on slow CPUs).
+    prepare(root = stage.scene) {
+      const details = levels.map(([, d]) => d).filter((d) => d < 1);
+      const done = new Set();
+      root.traverse((o) => {
+        if (!o.isMesh || o.isInstancedMesh) return;
+        const g = o.userData.lodBase ?? o.geometry;
+        if (done.has(g) || !g?.userData.lod || tris(g) < MIN_TRIANGLES || g.morphAttributes?.position) return;
+        done.add(g);
+        for (const d of details) simplified(g, d);
+      });
+    },
     // Detail for something `radius` big at world point `at` (instanced props pick per pool).
     detailFor(radius, at) {
       camPos.setFromMatrixPosition(stage.camera.matrixWorld);

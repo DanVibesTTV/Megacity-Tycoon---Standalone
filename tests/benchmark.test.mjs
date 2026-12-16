@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BENCH, benchmarkMatch, benchmarkPlayers, frameStats, verdict, gpuFromRenderer, anonymousSystem, osName,
-  makeResult, csvHeader, csvRow, CSV_COLUMNS,
+  makeResult, csvHeader, csvRow, CSV_COLUMNS, BENCH_VERSION,
 } from '../src/bench/benchmark.js';
 import { MAX_PLAYERS } from '../src/local/match.js';
 
@@ -84,7 +84,7 @@ test('one CSV row per result, with a header', () => {
   const header = csvHeader().split(',');
   assert.equal(header.length, CSV_COLUMNS.length);
   const row = csvRow(r);
-  assert.ok(row.startsWith('2026-12-16T17:00:00Z,0.1.0,1,30,'), row);
+  assert.ok(row.startsWith(`2026-12-16T17:00:00Z,0.1.0,${BENCH_VERSION},30,`), row);
   assert.match(row, /,low,1920,1080,borderless,0,on,/); // no limit = 0: Sheets drops text in a number column
   assert.match(row, /,"CPU, quoted",/); // commas quoted; quote marks are dropped from names
   assert.ok(!/[\r\n]/.test(row));
@@ -106,4 +106,15 @@ test('Send results: the pre-filled form link carries the result', async () => {
   const gs = readFileSync(new URL('../tools/benchmark/create-benchmark-form.gs', import.meta.url), 'utf8');
   const keys = [...gs.matchAll(/^\s+\['(\w+)', '/gm)].map((m) => m[1]);
   assert.deepEqual(keys, CSV_COLUMNS.map(([k]) => k));
+});
+
+test('warm-up: the frames have settled after a stretch without hitches', async () => {
+  const { settled } = await import('../src/bench/benchmark.js');
+  const steady = Array.from({ length: 200 }, (_, i) => i * 16.7);
+  assert.equal(settled(steady, 200 * 16.7), true);
+  const hitch = [...steady.slice(0, 150), ...steady.slice(160)]; // a 183 ms gap 0.8 s ago
+  assert.equal(settled(hitch, 200 * 16.7), false);
+  const slow = Array.from({ length: 100 }, (_, i) => i * 40); // a steady 25 FPS PC settles too
+  assert.equal(settled(slow, 100 * 40), true);
+  assert.equal(settled([0, 16, 33], 3000), false); // nothing drawn lately
 });
