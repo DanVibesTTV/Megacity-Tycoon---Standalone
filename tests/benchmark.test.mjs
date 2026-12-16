@@ -85,7 +85,7 @@ test('one CSV row per result, with a header', () => {
   assert.equal(header.length, CSV_COLUMNS.length);
   const row = csvRow(r);
   assert.ok(row.startsWith('2026-12-16T17:00:00Z,0.1.0,1,30,'), row);
-  assert.match(row, /,low,1920,1080,borderless,unlimited,on,/);
+  assert.match(row, /,low,1920,1080,borderless,0,on,/); // no limit = 0: Sheets drops text in a number column
   assert.match(row, /,"CPU, quoted",/); // commas quoted; quote marks are dropped from names
   assert.ok(!/[\r\n]/.test(row));
 });
@@ -99,7 +99,7 @@ test('Send results: the pre-filled form link carries the result', async () => {
   });
   const link = 'https://docs.google.com/forms/d/e/X/viewform?usp=pp_url&entry.1=%7BavgFps%7D&entry.2={gpu}&entry.3=%7BfpsCap%7D&entry.4=%7BgpuDriver%7D&entry.5=%7Bnope%7D';
   assert.equal(benchmarkFormUrl(r, link),
-    'https://docs.google.com/forms/d/e/X/viewform?usp=pp_url&entry.1=48.2&entry.2=Intel(R)%20Iris(R)%20Xe%20Graphics&entry.3=unlimited&entry.4=-&entry.5=%7Bnope%7D');
+    'https://docs.google.com/forms/d/e/X/viewform?usp=pp_url&entry.1=48.2&entry.2=Intel(R)%20Iris(R)%20Xe%20Graphics&entry.3=0&entry.4=-&entry.5=%7Bnope%7D');
   assert.equal(hasBenchmarkForm(''), false);
   assert.equal(hasBenchmarkForm(link), true);
   // The form script asks for exactly the CSV columns, in order.

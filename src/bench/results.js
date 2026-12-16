@@ -108,8 +108,8 @@ export const CSV_COLUMNS = [
   ['date', 'Date (UTC)'], ['gameVersion', 'Game version'], ['benchVersion', 'Benchmark version'],
   ['avgFps', 'Avg FPS'], ['low1Fps', '1% low FPS'], ['minFps', 'Min FPS'], ['maxFps', 'Max FPS'],
   ['avgMs', 'Avg frame ms'], ['worstMs', 'Worst frame ms'], ['frames', 'Frames'], ['seconds', 'Seconds'],
-  ['quality', 'Graphics quality'], ['renderWidth', 'Render width'], ['renderHeight', 'Render height'],
-  ['windowMode', 'Window mode'], ['fpsCap', 'FPS limit'], ['boardFx', 'Board animations'],
+  ['quality', 'Graphics quality'], ['renderWidth', '3D view width'], ['renderHeight', '3D view height'],
+  ['windowMode', 'Window mode'], ['fpsCap', 'FPS limit (0 = none)'], ['boardFx', 'Board animations'],
   ['cpu', 'CPU'], ['cores', 'CPU threads'], ['ramGb', 'RAM (GB)'], ['gpu', 'GPU'], ['graphicsApi', 'Graphics API'],
   ['gpuDriver', 'GPU driver'], ['os', 'OS'],
 ];
@@ -120,11 +120,12 @@ const csvCell = (v) => {
 };
 
 export const csvHeader = () => CSV_COLUMNS.map(([, label]) => csvCell(label)).join(',');
-export const csvRow = (result) => CSV_COLUMNS.map(([key]) => csvCell(key === 'fpsCap' && result.fpsCap === 0 ? 'unlimited' : result[key])).join(',');
+// Numbers stay numbers (no limit = 0): a spreadsheet column of numbers drops text such as "unlimited".
+export const csvRow = (result) => CSV_COLUMNS.map(([key]) => csvCell(result[key])).join(',');
 
 // One result: stats + settings + system, flat (one CSV row).
 //   stats: frameStats(); settings: { quality, fpsCap, windowMode, boardFx };
-//   render: { width, height } in pixels; system: anonymousSystem()
+//   render: { width, height }: the 3D view in pixels (the window minus the side panel); system: anonymousSystem()
 export function makeResult({ stats, settings = {}, render = {}, system = {}, gameVersion = '', date = new Date() }) {
   return {
     date: date.toISOString().replace(/\.\d+Z$/, 'Z'),

@@ -20,7 +20,7 @@ export function benchmarkFormUrl(result, url = BENCHMARK_FORM_URL) {
   return url.replace(/\{(\w+)\}|%7B(\w+)%7D/gi, (whole, a, b) => {
     const key = a ?? b;
     if (!KEYS.has(key)) return whole;
-    const v = key === 'fpsCap' && result.fpsCap === 0 ? 'unlimited' : result[key];
+    const v = result[key];
     return encodeURIComponent(v == null || v === '' ? '-' : String(v));
   });
 }

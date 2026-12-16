@@ -1137,6 +1137,7 @@ music.play('menu');
 // Debug/testing handle (e.g. automated browser checks). Not used by the game itself.
 window.megacity = {
   get match() { return current?.match ?? null; },
+  get stage() { return stage; },
   get waiting() { return !!picker && !presenting; },
   get music() { return { mode: music.mode, track: music.nowPlaying, time: music.audio?.currentTime ?? 0, volume: music.audio?.volume ?? 0 }; },
   pick,

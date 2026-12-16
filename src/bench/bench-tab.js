@@ -48,7 +48,7 @@ export function benchmarkPaneHtml() {
           <span><b>${Math.round(r.minFps)}</b><small>min</small></span>
           <span><b>${Math.round(r.maxFps)}</b><small>max</small></span>
         </div>
-        <p class="settings-bench-line">${esc(cap(r.quality))} quality · ${esc(r.renderWidth)}×${esc(r.renderHeight)} · ${r.fpsCap ? `${esc(r.fpsCap)} FPS limit` : 'no FPS limit'} · ${esc(when(r.date))}</p>
+        <p class="settings-bench-line">${esc(cap(r.quality))} quality · 3D view ${esc(r.renderWidth)}×${esc(r.renderHeight)} · ${r.fpsCap ? `${esc(r.fpsCap)} FPS limit` : 'no FPS limit'} · ${esc(when(r.date))}</p>
         <p class="settings-bench-line">${esc(verdict(r, r.fpsCap))}</p>
         <p class="settings-bench-line settings-bench-sys">${esc([r.cpu, r.gpu, r.ramGb ? `${r.ramGb} GB RAM` : '', r.os].filter(Boolean).join(' · '))}</p>
         ${hasBenchmarkForm() ? `
