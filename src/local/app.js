@@ -333,7 +333,7 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   // Property networks as roads, monorail, conduits and fiber (replaces the renderer's arcs),
   // added once the board has risen into place.
   current.nets = createBoardNetworks(st, { colors: seats.map((p) => p.color), models });
-  current.nets.setAnimated(getSettings().boardFx);
+  current.nets.setVehicles(getSettings().networkTraffic);
   current.nets.setSpeed(getSettings().trafficSpeed);
   current.nets.sync(match.game);
   // The plaza skyline from the BuildSnap kit, growing with the city (models only).
@@ -488,7 +488,7 @@ async function benchLoop(token) {
   const size = stage.renderer.getDrawingBufferSize(new THREE.Vector2());
   const result = makeResult({
     stats: frameStats(times),
-    settings: { quality: s.graphicsQuality, fpsCap: s.fpsCap, windowMode: s.windowMode, boardFx: s.boardFx },
+    settings: { quality: s.graphicsQuality, fpsCap: s.fpsCap, windowMode: s.windowMode, boardFx: s.boardFx, networkTraffic: s.networkTraffic },
     render: { width: size.x, height: size.y },
     system: await benchSystem(),
     gameVersion,
@@ -1098,7 +1098,7 @@ function applySound(s) {
 }
 onSettingsChange((st) => applySound(st.settings));
 onSettingsChange((st) => {
-  current?.nets?.setAnimated(st.settings.boardFx);
+  current?.nets?.setVehicles(st.settings.networkTraffic);
   current?.sky?.setAnimated(st.settings.boardFx);
   current?.life?.setAnimated(st.settings.boardFx);
   current?.models?.setAmbient(st.settings.boardFx);

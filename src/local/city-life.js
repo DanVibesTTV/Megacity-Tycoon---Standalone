@@ -1,7 +1,9 @@
 // Street life in the plaza city: hover cars driving the streets (traffic.js keeps them apart)
 // and set pieces: a cargo lift, a hologram robot, a turret and a parked walker. Cars stand by
-// the filling station once it is built. It all grows with the city (skyline-plan.js cityLevel)
-// and moves while board animations are on.
+// the filling station once it is built. It all grows with the city (skyline-plan.js cityLevel).
+// It is only there while board animations are on: switched off, the cars and set pieces aren't
+// built at all (decoration that stands still isn't worth its draw calls). Street furniture and
+// billboards (city-props.js) stay.
 //
 // Nothing smaller than a car: people, bikes, crates, bins, benches and rooftop clutter were
 // left out, because at the board's zoom they are a few pixels and cost draw calls. The cars
@@ -173,15 +175,22 @@ export function createCityLife(stage, { lib, seed = 7 }) {
       if (!animated) { props.work(true); frame(); stage.invalidate?.(); }
       if (lvl === level) return;
       level = lvl;
-      setCars(lvl ? Math.round(Math.min(12, 1 + Math.floor(lvl * 0.6)) * density) : 0);
-      setPieces(lvl);
-      setPumpCars(built);
+      setCars(lvl && animated ? Math.round(Math.min(12, 1 + Math.floor(lvl * 0.6)) * density) : 0);
+      setPieces(animated ? lvl : 0);
+      setPumpCars(animated ? built : new Set());
       for (const m of mixers) m.update(0);
       frame();
       stage.invalidate?.();
       loop();
     },
-    setAnimated(on) { animated = !!on; if (animated) loop(); else { frame(); stage.invalidate?.(); } },
+    setAnimated(on) {
+      on = !!on;
+      if (on === animated) return;
+      animated = on;
+      level = -1; // the cars and set pieces come or go on this sync
+      if (lastGame) this.sync(lastGame);
+      if (animated) loop(); else { frame(); stage.invalidate?.(); }
+    },
     // Moves everything on by `sec` seconds at once (screenshots, tests).
     advance(sec) {
       props.work(true);

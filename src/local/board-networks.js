@@ -351,6 +351,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
   root.add(dyn);
   let movers = [];
   let key = '';
+  let lastGame = null;
   let animated = true;
   let looping = false;
   let disposed = false;
@@ -364,6 +365,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
   // rebuilds the parts that changed: rebuilding everything on every purchase re-uploaded every
   // vehicle model to the graphics card and showed as a stutter. Materials are kept per colour.
   let parts = new Map(); // owner key → { group, movers }
+  let vehiclesOn = true;  // network traffic setting: off = no vehicles built at all
   const matsByColor = new Map();
   const matsFor = (color) => {
     let m = matsByColor.get(color);
@@ -411,7 +413,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
         }
       }
     }
-    for (let n = 0; n < o.tier; n++) {
+    for (let n = 0; n < (vehiclesOn ? o.tier : 0); n++) {
       const v = vehicle(o.type, mats, models, colors[o.seat]);
       group.add(v);
       // laps per second: about two board units per second at speed 1, whatever the stretch length
@@ -479,6 +481,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
   return {
     sync(game) {
       if (disposed) return;
+      lastGame = game;
       const owners = networkOwners(game);
       const next = JSON.stringify(owners);
       if (next !== key) {
@@ -491,6 +494,16 @@ export function createBoardNetworks(stage, { colors, models = null }) {
     // Traffic speed multiplier from the settings (1 = default); applies at once, mid-game too.
     setSpeed(mul) {
       if (Number.isFinite(mul) && mul > 0) speedMul = mul;
+    },
+    // Network traffic on/off: the vehicles are built (and move) or not there at all.
+    setVehicles(on) {
+      on = !!on;
+      if (on === vehiclesOn) return;
+      vehiclesOn = on;
+      clear();
+      key = ''; // rebuild every owner on the next sync
+      if (lastGame) this.sync(lastGame);
+      else stage.invalidate();
     },
     setAnimated(on) {
       if (on && !animated) last = performance.now();

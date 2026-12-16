@@ -32,6 +32,7 @@ var FIELDS = [
     ['windowMode', 'Window mode'],
     ['fpsCap', 'FPS limit (0 = none)'],
     ['boardFx', 'Board animations'],
+    ['networkTraffic', 'Network traffic'],
     ['cpu', 'CPU'],
     ['cores', 'CPU threads'],
     ['ramGb', 'RAM (GB)'],
