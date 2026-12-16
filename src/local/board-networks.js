@@ -244,7 +244,10 @@ function buildLanes(models) {
 
 function vehicle(type, mats, models, color) {
   const model = models?.vehicle(type, color);
-  if (model) return model;      // truck, drone, Aérotrain: already in board units
+  if (model) {                  // truck, drone, Aérotrain: already in board units
+    model.userData.sharedGeometry = true; // the model's geometry belongs to the loaded model: never disposed here
+    return model;
+  }
   const v = new THREE.Group();
   if (type === 'food') {               // truck: light trailer, cab in the player colour
     const trailer = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.2), mats.trailer);
@@ -357,55 +360,82 @@ export function createBoardNetworks(stage, { colors, models = null }) {
   let clock = 0;
   let last = performance.now();
 
+  // One part per network owner (its stations, strips and vehicles). A change of owners only
+  // rebuilds the parts that changed: rebuilding everything on every purchase re-uploaded every
+  // vehicle model to the graphics card and showed as a stutter. Materials are kept per colour.
+  let parts = new Map(); // owner key → { group, movers }
+  const matsByColor = new Map();
+  const matsFor = (color) => {
+    let m = matsByColor.get(color);
+    if (!m) matsByColor.set(color, m = { body: lit(color, 0.9), glow: glow(color), tail: glow(color, 0.5), dark: lit('#2c2544'), trailer: lit('#d8d4e4', 0.12) });
+    return m;
+  };
+
+  // Frees what a part made (not the shared vehicle models' geometry, nor the kept materials).
+  function dropPart(part) {
+    part.group.removeFromParent();
+    const free = (o) => {
+      if (o.userData.sharedGeometry) return;
+      o.geometry?.dispose?.();
+      o.children.forEach(free);
+    };
+    free(part.group);
+  }
+
   function clear() {
-    dyn.removeFromParent();
-    dyn.traverse((o) => { o.geometry?.dispose?.(); });
-    for (const m of dyn.userData.mats ?? []) m.dispose();
-    dyn = new THREE.Group();
-    root.add(dyn);
+    for (const part of parts.values()) dropPart(part);
+    parts = new Map();
     movers = [];
   }
 
+  function makePart(o, lane) {
+    const group = new THREE.Group();
+    const partMovers = [];
+    const L = laneOf(o.type, models);
+    const mats = matsFor(colors[o.seat]);
+    const us = o.squares.map(squareU);
+    for (const u of us) group.add(station(o.type, u, o.tier, mats, models));
+    const { from, len } = stretch(us);
+    if (o.tier >= 2 && len > 0) {
+      const base = o.type === 'food' ? L.half + 0.03 : o.type === 'transit' ? 0.11 : 0.1;
+      const off = base + lane * 0.055;
+      const y = o.type === 'transit' ? L.y + 0.045 : L.y + 0.008;
+      for (const side of o.tier === 3 ? [1, -1] : [1]) {
+        if (side < 0 && o.type === 'food') continue; // the road's own inner side stays clear; tier 3 doubles the outer strip
+        const strip = new THREE.Mesh(ribbon(lanePath(L.ap + side * off, from, len, y, roundAt(L, side * off)), 0.045), mats.glow);
+        strip.renderOrder = 2;
+        group.add(strip);
+        if (o.tier === 3 && o.type === 'food') {
+          const s2 = new THREE.Mesh(ribbon(lanePath(L.ap + off + 0.06, from, len, y), 0.03), mats.glow);
+          group.add(s2);
+        }
+      }
+    }
+    for (let n = 0; n < o.tier; n++) {
+      const v = vehicle(o.type, mats, models, colors[o.seat]);
+      group.add(v);
+      // laps per second: about two board units per second at speed 1, whatever the stretch length
+      const speed = 0.18 / Math.max(len * 44, 1.2);
+      partMovers.push({ v, type: o.type, from, len, phase: (n / o.tier) * 2 + lane * 0.37, speed });
+    }
+    dyn.add(group);
+    return { group, movers: partMovers };
+  }
+
   function build(owners) {
-    clear();
-    const allMats = [];
-    const matsFor = (color) => {
-      const m = { body: lit(color, 0.9), glow: glow(color), tail: glow(color, 0.5), dark: lit('#2c2544'), trailer: lit('#d8d4e4', 0.12) };
-      allMats.push(...Object.values(m));
-      return m;
-    };
-    dyn.userData.mats = allMats;
+    const next = new Map();
     const perType = {};
     for (const o of owners) {
       const lane = (perType[o.type] = (perType[o.type] ?? 0) + 1) - 1; // slot among owners sharing the lane
-      const L = laneOf(o.type, models);
-      const mats = matsFor(colors[o.seat]);
-      const us = o.squares.map(squareU);
-      for (const u of us) dyn.add(station(o.type, u, o.tier, mats, models));
-      const { from, len } = stretch(us);
-      if (o.tier >= 2 && len > 0) {
-        const base = o.type === 'food' ? L.half + 0.03 : o.type === 'transit' ? 0.11 : 0.1;
-        const off = base + lane * 0.055;
-        const y = o.type === 'transit' ? L.y + 0.045 : L.y + 0.008;
-        for (const side of o.tier === 3 ? [1, -1] : [1]) {
-          if (side < 0 && o.type === 'food') continue; // the road's own inner side stays clear; tier 3 doubles the outer strip
-          const strip = new THREE.Mesh(ribbon(lanePath(L.ap + side * off, from, len, y, roundAt(L, side * off)), 0.045), mats.glow);
-          strip.renderOrder = 2;
-          dyn.add(strip);
-          if (o.tier === 3 && o.type === 'food') {
-            const s2 = new THREE.Mesh(ribbon(lanePath(L.ap + off + 0.06, from, len, y), 0.03), mats.glow);
-            dyn.add(s2);
-          }
-        }
-      }
-      for (let n = 0; n < o.tier; n++) {
-        const v = vehicle(o.type, mats, models, colors[o.seat]);
-        dyn.add(v);
-        // laps per second: about two board units per second at speed 1, whatever the stretch length
-        const speed = 0.18 / Math.max(len * 44, 1.2);
-        movers.push({ v, type: o.type, from, len, phase: (n / o.tier) * 2 + lane * 0.37, speed });
-      }
+      const k = JSON.stringify([o, lane]);
+      let part = parts.get(k);
+      if (part) parts.delete(k);
+      else part = makePart(o, lane);
+      next.set(k, part);
     }
+    for (const part of parts.values()) dropPart(part);
+    parts = next;
+    movers = [...parts.values()].flatMap((p) => p.movers);
     place();
   }
 
@@ -472,6 +502,8 @@ export function createBoardNetworks(stage, { colors, models = null }) {
       disposed = true;
       clear();
       root.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+      for (const m of matsByColor.values()) Object.values(m).forEach((x) => x.dispose());
+      matsByColor.clear();
       root.removeFromParent();
       stage.invalidate();
     },

@@ -12,7 +12,6 @@ import * as THREE from 'three';
 import { PLOTS } from './skyline-plan.js';
 import { lightSpots, trafficLightSpots, kerbSlots, pathLightSpots } from './street-plan.js';
 import { createScreens } from './billboard-screen.js';
-import { fullDetail } from './lod.js';
 
 const BOARDS = ['Billboard1', 'Billboard2', 'Billboard3'];
 const POSTERS = ['Poster1', 'Poster2', 'Poster3'];
@@ -96,33 +95,115 @@ export function createCityProps(stage, { spawn, drop, instance = () => {}, top, 
     while (list.length < n) { const m = make(list.length); if (!m) break; list.push(m); }
   }
   // ── roofs: billboards on built towers, a spot found by looking down on the roof ──
-  const ray = new THREE.Raycaster();
-  const down = new THREE.Vector3(0, -1, 0);
+  // The roof is looked at on a grid of points from above, as a downward ray would: the highest
+  // triangle under each point. Rather than a raycast per point (each one tests every triangle of
+  // the tower: a long frame on a big tower), the tower's triangles are sorted once onto the grid,
+  // a slice at a time, so each point only tests the few triangles above it.
   const roofCache = new Map(); // landmark plot → spots (they never change)
   const queue = [];
   let job = null; // the roof being looked at
   const decorated = new WeakSet();
   let roofProps = []; // { group, m }: they go with their tower
-  // A generator: it yields before each ray, so the work can be spread over frames. Only
+  const SLICE = 400; // triangles sorted between yields
+  // A generator: it yields between slices of work, so the work can be spread over frames. Only
   // run while the tower stands at full height (not rising).
   function* roofSpots(group) {
     group.updateMatrixWorld(true);
-    fullDetail(group); // the real roof, not a far-away simplified one
+    const meshes = [];
+    group.traverse((o) => { if (o.isMesh && o.material) meshes.push(o); });
+    // (a far-away simplified mesh keeps the full one's bounds, and the full one is in lodBase)
     const box = new THREE.Box3().setFromObject(group);
+    if (box.isEmpty()) return [];
     const size = box.getSize(new THREE.Vector3());
     const step = Math.max(0.045, Math.max(size.x, size.z) / 16);
+    const x0 = box.min.x + step / 2;
+    const z0 = box.min.z + step / 2;
+    const nx = Math.max(0, Math.ceil((box.max.x - x0) / step));
+    const nz = Math.max(0, Math.ceil((box.max.z - z0) / step));
+    // best[k] for grid point k = (i, j): the highest triangle hit so far: [y, nx, ny, nz]
+    const best = new Float64Array(nx * nz * 4).fill(-Infinity);
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const inv = new THREE.Matrix4();
+    const dirLocal = new THREE.Vector3();
+    const world = new THREE.Matrix4();
+    let done = 0;
+    for (const o of meshes) {
+      const geo = o.userData.lodBase ?? o.geometry;
+      const pos = geo.attributes.position;
+      if (!pos) continue;
+      const index = geo.index;
+      const count = index ? index.count : pos.count;
+      const side = Array.isArray(o.material) ? THREE.DoubleSide : o.material.side;
+      const instances = o.isInstancedMesh ? o.count : 1;
+      for (let inst = 0; inst < instances; inst++) {
+        if (o.isInstancedMesh) { o.getMatrixAt(inst, world); world.premultiply(o.matrixWorld); } else world.copy(o.matrixWorld);
+        // Which way "down" points in the mesh's own space: a raycast only hits faces turned
+        // towards the ray, unless the material draws both sides.
+        dirLocal.set(0, -1, 0).transformDirection(inv.copy(world).invert());
+        for (let t = 0; t + 2 < count; t += 3) {
+          if (++done % SLICE === 0) yield;
+          const ia = index ? index.getX(t) : t;
+          const ib = index ? index.getX(t + 1) : t + 1;
+          const ic = index ? index.getX(t + 2) : t + 2;
+          a.fromBufferAttribute(pos, ia);
+          b.fromBufferAttribute(pos, ib);
+          c.fromBufferAttribute(pos, ic);
+          // the face normal in the mesh's own space (as a raycast hit gives it)
+          n.crossVectors(e1.subVectors(c, b), e2.subVectors(a, b)).normalize();
+          const facing = n.dot(dirLocal);
+          if (side === THREE.FrontSide && facing >= 0) continue;
+          if (side === THREE.BackSide && facing <= 0) continue;
+          a.applyMatrix4(world);
+          b.applyMatrix4(world);
+          c.applyMatrix4(world);
+          // area in the ground plane: walls (seen edge-on from above) are never hit
+          const d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+          if (Math.abs(d) < 1e-12) continue;
+          const minX = Math.min(a.x, b.x, c.x);
+          const maxX = Math.max(a.x, b.x, c.x);
+          const minZ = Math.min(a.z, b.z, c.z);
+          const maxZ = Math.max(a.z, b.z, c.z);
+          const i0 = Math.max(0, Math.ceil((minX - x0) / step - 1e-9));
+          const i1 = Math.min(nx - 1, Math.floor((maxX - x0) / step + 1e-9));
+          const j0 = Math.max(0, Math.ceil((minZ - z0) / step - 1e-9));
+          const j1 = Math.min(nz - 1, Math.floor((maxZ - z0) / step + 1e-9));
+          if (i0 > i1 || j0 > j1) continue;
+          let worldNormal = null;
+          for (let i = i0; i <= i1; i++) {
+            const x = x0 + i * step;
+            for (let j = j0; j <= j1; j++) {
+              const z = z0 + j * step;
+              const w1 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / d;
+              const w2 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / d;
+              const w3 = 1 - w1 - w2;
+              if (w1 < -1e-9 || w2 < -1e-9 || w3 < -1e-9) continue;
+              const y = w1 * a.y + w2 * b.y + w3 * c.y;
+              const k = (i * nz + j) * 4;
+              if (y <= best[k]) continue;
+              worldNormal ??= n.clone().transformDirection(world);
+              best[k] = y;
+              best[k + 1] = worldNormal.x;
+              best[k + 2] = worldNormal.y;
+              best[k + 3] = worldNormal.z;
+            }
+          }
+        }
+      }
+    }
     const grid = new Map();
-    const nrm = new THREE.Vector3();
-    for (let x = box.min.x + step / 2; x < box.max.x; x += step) {
-      for (let z = box.min.z + step / 2; z < box.max.z; z += step) {
-        yield;
-        fullDetail(group); // a frame may have run since the last ray
-        ray.set(new THREE.Vector3(x, box.max.y + 0.05, z), down);
-        const hit = ray.intersectObject(group, true)[0];
-        if (!hit?.face || hit.point.y < top + 0.1) continue;
-        nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-        if (nrm.y < 0.9) continue;
-        grid.set(`${Math.round((x - box.min.x) / step)},${Math.round((z - box.min.z) / step)}`, { x, z, y: hit.point.y });
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < nz; j++) {
+        const k = (i * nz + j) * 4;
+        const y = best[k];
+        if (y === -Infinity || y < top + 0.1 || best[k + 2] < 0.9) continue;
+        const x = x0 + i * step;
+        const z = z0 + j * step;
+        grid.set(`${Math.round((x - box.min.x) / step)},${Math.round((z - box.min.z) / step)}`, { x, z, y });
       }
     }
     // a spot is usable where its neighbours (within `r` cells) are roof at the same height
@@ -142,8 +223,8 @@ export function createCityProps(stage, { spawn, drop, instance = () => {}, top, 
       if (room > 0) spots.push({ ...p, room });
     }
     // to the tower's own frame (it may be turned or scaled)
-    const inv = group.matrixWorld.clone().invert();
-    return spots.map((p) => ({ ...new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(inv), room: p.room }));
+    const back = group.matrixWorld.clone().invert();
+    return spots.map((p) => ({ ...new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(back), room: p.room }));
   }
   function* decorate(group) {
     const plot = group.userData.plot;
