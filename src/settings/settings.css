@@ -144,3 +144,6 @@
 .settings-bench-line { margin: 8px 0 0; font-size: 13px; color: #d8d0e6; line-height: 1.4; }
 .settings-bench-sys { color: #a59cb8; }
 .settings-bench { margin-top: 20px; padding-top: 2px; border-top: 1px solid #2e2640; }
+.settings-bench-send { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.settings-bench-send small { color: #a59cb8; font-size: 12px; line-height: 1.4; }
+.settings-bench-send button { white-space: nowrap; flex: none; }

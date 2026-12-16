@@ -89,3 +89,21 @@ test('one CSV row per result, with a header', () => {
   assert.match(row, /,"CPU, quoted",/); // commas quoted; quote marks are dropped from names
   assert.ok(!/[\r\n]/.test(row));
 });
+
+test('Send results: the pre-filled form link carries the result', async () => {
+  const { benchmarkFormUrl, hasBenchmarkForm } = await import('../src/bench/send-results.js');
+  const { readFileSync } = await import('node:fs');
+  const r = makeResult({
+    stats: { avgFps: 48.2, low1Fps: 30.1 }, settings: { quality: 'low', fpsCap: 0 }, render: { width: 1920, height: 1080 },
+    system: anonymousSystem({ gpuRenderer: 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)' }),
+  });
+  const link = 'https://docs.google.com/forms/d/e/X/viewform?usp=pp_url&entry.1=%7BavgFps%7D&entry.2={gpu}&entry.3=%7BfpsCap%7D&entry.4=%7BgpuDriver%7D&entry.5=%7Bnope%7D';
+  assert.equal(benchmarkFormUrl(r, link),
+    'https://docs.google.com/forms/d/e/X/viewform?usp=pp_url&entry.1=48.2&entry.2=Intel(R)%20Iris(R)%20Xe%20Graphics&entry.3=unlimited&entry.4=-&entry.5=%7Bnope%7D');
+  assert.equal(hasBenchmarkForm(''), false);
+  assert.equal(hasBenchmarkForm(link), true);
+  // The form script asks for exactly the CSV columns, in order.
+  const gs = readFileSync(new URL('../tools/benchmark/create-benchmark-form.gs', import.meta.url), 'utf8');
+  const keys = [...gs.matchAll(/^\s+\['(\w+)', '/gm)].map((m) => m[1]);
+  assert.deepEqual(keys, CSV_COLUMNS.map(([k]) => k));
+});

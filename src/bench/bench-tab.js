@@ -1,8 +1,10 @@
-// The Benchmark section of Settings → Graphics: Run benchmark, the last result, and where the
-// results file is (Open folder in the desktop app, a .csv download in a browser tab).
+// The Benchmark section of Settings → Graphics: Run benchmark, the last result, where the
+// results file is (Open folder in the desktop app, a .csv download in a browser tab), and
+// Send results (opt-in: a pre-filled Google Form the player submits, see send-results.js).
 // The run itself lives in the game (src/local/app.js), which registers it with setBenchmarkRunner().
 
 import { LAST_RESULT_KEY, RESULTS_FILE, BENCH_VERSION, csvHeader, csvRow, verdict } from './results.js';
+import { hasBenchmarkForm, openBenchmarkForm } from './send-results.js';
 
 const desktop = typeof window !== 'undefined' ? window.megacityDesktop ?? null : null;
 let runner = null; // { run(), blocked() → reason string or null }
@@ -49,6 +51,11 @@ export function benchmarkPaneHtml() {
         <p class="settings-bench-line">${esc(cap(r.quality))} quality · ${esc(r.renderWidth)}×${esc(r.renderHeight)} · ${r.fpsCap ? `${esc(r.fpsCap)} FPS limit` : 'no FPS limit'} · ${esc(when(r.date))}</p>
         <p class="settings-bench-line">${esc(verdict(r, r.fpsCap))}</p>
         <p class="settings-bench-line settings-bench-sys">${esc([r.cpu, r.gpu, r.ramGb ? `${r.ramGb} GB RAM` : '', r.os].filter(Boolean).join(' · '))}</p>
+        ${hasBenchmarkForm() ? `
+        <div class="settings-bench-send">
+          <button data-act="bench-send">Send results</button>
+          <small>Opens a form in your browser with these numbers filled in. Check them, then click Submit there. It helps set the game's system requirements.</small>
+        </div>` : ''}
       </div>` : '';
   const fileBtn = desktop?.benchmark
     ? `<button data-act="bench-open" title="Opens the folder with ${RESULTS_FILE}">Open folder</button>`
@@ -65,8 +72,8 @@ export function benchmarkPaneHtml() {
         <p class="settings-hint">About a minute: six bots play a late game while the camera circles the city, with your current graphics settings. Esc stops it.${blocked ? ` ${esc(blocked)}` : ''}</p>
         ${result}
         <p class="settings-hint">${desktop?.benchmark
-          ? `Each run is added to ${RESULTS_FILE} in the game's save folder. It holds the frame rates, your graphics settings and the CPU, GPU, RAM and Windows version: no names. Nothing is sent anywhere.`
-          : 'The result stays in this browser. Nothing is sent anywhere.'}</p>
+          ? `Each run is added to ${RESULTS_FILE} in the game's save folder. It holds the frame rates, your graphics settings and the CPU, GPU, RAM and Windows version: no names.`
+          : 'The result stays in this browser.'} Nothing is sent unless you click Send results and submit the form.</p>
       </section>`;
 }
 
@@ -76,6 +83,8 @@ export async function benchmarkAction(act, { close }) {
     if (!runner || runner.blocked?.()) return;
     close();
     runner.run();
+  } else if (act === 'bench-send') {
+    await openBenchmarkForm(lastResult());
   } else if (act === 'bench-open') {
     await desktop?.benchmark?.openFolder();
   } else if (act === 'bench-download') {
