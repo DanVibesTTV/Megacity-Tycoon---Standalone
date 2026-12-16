@@ -216,3 +216,11 @@ span.swatch { display: inline-block; }
 #bot-log ul { margin: 2px 0 0; padding-left: 16px; font-size: 11.5px; }
 #bot-log .bl-empty { margin: 0; font-style: italic; }
 .o-seat .o-bot-opts { display: flex; gap: 6px; margin: 4px 0 2px; }
+
+/* Benchmark run (Settings → Graphics): a small bar at the top, Esc or Stop ends it. */
+#bench-overlay { position: fixed; z-index: 35; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px;
+  padding: 8px 10px 8px 16px; border-radius: 12px; background: rgba(27, 22, 38, .92); border: 1px solid var(--neon-a); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+#bench-overlay .left { color: var(--dim); min-width: 110px; font-variant-numeric: tabular-nums; }
+#bench-overlay .bar { width: 160px; height: 4px; border-radius: 2px; background: #231c31; overflow: hidden; }
+#bench-overlay .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--neon-a), var(--neon-b)); transition: width .25s linear; }
+#bench-overlay button { font: inherit; color: inherit; cursor: pointer; background: #231c31; border: 1px solid #3a3050; border-radius: 8px; padding: 4px 12px; }

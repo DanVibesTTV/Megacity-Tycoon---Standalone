@@ -133,3 +133,14 @@
 .settings-card.settings-wide { width: 720px; }
 .settings-wide .settings-pane { height: 400px; }
 .streamer-section .settings-row > button { justify-self: start; }
+
+/* Benchmark (Graphics tab, src/bench/bench-tab.js) */
+.settings-bench-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.settings-bench-result { margin: 12px 0 0 182px; padding: 12px 14px; border: 1px solid #2e2640; border-radius: 12px; background: #161221; }
+.settings-bench-stats { display: flex; gap: 22px; }
+.settings-bench-stats span { display: flex; flex-direction: column; }
+.settings-bench-stats b { font-size: 24px; color: #22d3ee; font-variant-numeric: tabular-nums; }
+.settings-bench-stats small { color: #a59cb8; font-size: 12px; }
+.settings-bench-line { margin: 8px 0 0; font-size: 13px; color: #d8d0e6; line-height: 1.4; }
+.settings-bench-sys { color: #a59cb8; }
+.settings-bench { margin-top: 20px; padding-top: 2px; border-top: 1px solid #2e2640; }

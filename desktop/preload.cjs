@@ -12,6 +12,12 @@ contextBridge.exposeInMainWorld('megacityDesktop', {
   version: () => ipcRenderer.invoke('app:version'),
   // Opens an https link in the default browser (used by "Send feedback").
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+  // Benchmark (Settings → Graphics): anonymous system info, the results file and its folder.
+  benchmark: {
+    system: () => ipcRenderer.invoke('benchmark:system'),
+    save: (lines) => ipcRenderer.invoke('benchmark:save', lines),
+    openFolder: () => ipcRenderer.invoke('benchmark:open-folder'),
+  },
   // Check for updates (desktop/updater.js). Each call answers with the update state.
   updates: {
     get: () => ipcRenderer.invoke('update:get'),

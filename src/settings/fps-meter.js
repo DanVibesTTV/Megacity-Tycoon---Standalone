@@ -16,6 +16,7 @@ export class FpsMeter {
     this.visible = false;
     this.el = null;
     this.timer = null;
+    this.listeners = new Set(); // other frame listeners (the benchmark), see onFrame()
     this.reset();
   }
 
@@ -55,9 +56,21 @@ export class FpsMeter {
     this.#hook();
   }
 
+  // fn(now, renderMs) for every frame the stage draws, whether the counter shows or not (the
+  // stage has one frame hook, and this meter owns it). Returns a function that stops it.
+  onFrame(fn) {
+    this.listeners.add(fn);
+    this.#hook();
+    return () => { this.listeners.delete(fn); this.#hook(); };
+  }
+
   #hook() {
     if (!this.stage) return;
-    this.stage.onRendered = this.visible ? (now, ms) => this.#frame(now, ms) : null;
+    const on = this.visible || this.listeners.size > 0;
+    this.stage.onRendered = on ? (now, ms) => {
+      if (this.visible) this.#frame(now, ms);
+      for (const fn of this.listeners) fn(now, ms);
+    } : null;
   }
 
   #frame(now, renderMs) {

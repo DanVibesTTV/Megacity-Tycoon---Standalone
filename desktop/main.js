@@ -6,13 +6,15 @@
 // Run: npm run desktop
 
 import { app, BrowserWindow, ipcMain, Menu, net, protocol, safeStorage, screen, shell } from 'electron';
-import { readFileSync, writeFileSync, mkdirSync, renameSync, statSync, createReadStream } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync, statSync, createReadStream, appendFileSync, existsSync } from 'node:fs';
+import os from 'node:os';
 import { Readable } from 'node:stream';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sanitizeSettings, effectiveResolution, resolutionsFor } from '../src/settings/display.js';
 import { initUpdater, updateInfo, checkForUpdates, downloadUpdate, installUpdate } from './updater.js';
 import { StreamerService, registerStreamerIpc } from './streamer/service.js';
+import { RESULTS_FILE, osName } from '../src/bench/results.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = normalize(join(here, '..'));
@@ -183,6 +185,47 @@ ipcMain.handle('update:get', () => updateInfo());
 ipcMain.handle('update:check', () => checkForUpdates());
 ipcMain.handle('update:download', () => downloadUpdate());
 ipcMain.handle('update:install', () => installUpdate());
+
+// ── Benchmark (Settings → Graphics): anonymous system info and the results file ──
+// Only model names and sizes: no user name, computer name, serial number or path leaves here.
+// The GPU model itself comes from the page (WebGL names the card it really draws with).
+
+const benchDir = () => join(app.getPath('userData'), 'benchmarks');
+
+ipcMain.handle('benchmark:system', async () => {
+  const cpus = os.cpus();
+  let gpuDriver = '';
+  try {
+    const info = await app.getGPUInfo('complete');
+    const dev = info?.gpuDevice?.find((d) => d.active) ?? info?.gpuDevice?.[0];
+    gpuDriver = dev?.driverVersion ?? '';
+  } catch { /* not available on this system */ }
+  return {
+    cpu: cpus[0]?.model ?? '',
+    cores: cpus.length,
+    ramGb: os.totalmem() / 2 ** 30,
+    os: osName({ platform: process.platform, release: os.release(), arch: process.arch }),
+    gpuDriver,
+  };
+});
+// Appends one result (a CSV line made by src/bench/benchmark.js) to benchmark-results.csv.
+ipcMain.handle('benchmark:save', (_e, { header, row } = {}) => {
+  const line = (s) => String(s ?? '').replace(/[\r\n]+/g, ' ');
+  try {
+    mkdirSync(benchDir(), { recursive: true });
+    const file = join(benchDir(), RESULTS_FILE);
+    if (!existsSync(file)) writeFileSync(file, `${line(header)}\r\n`);
+    appendFileSync(file, `${line(row)}\r\n`);
+    return { ok: true, file };
+  } catch (err) {
+    console.error('Could not save the benchmark result:', err);
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('benchmark:open-folder', async () => {
+  mkdirSync(benchDir(), { recursive: true });
+  return (await shell.openPath(benchDir())) === '';
+});
 
 // ── Streamer Mode (desktop/streamer/): Lumia alerts, Twitch predictions and chat. Off by default. ──
 
