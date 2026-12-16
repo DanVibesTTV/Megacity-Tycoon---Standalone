@@ -109,7 +109,7 @@ export const CSV_COLUMNS = [
   ['avgFps', 'Avg FPS'], ['low1Fps', '1% low FPS'], ['minFps', 'Min FPS'], ['maxFps', 'Max FPS'],
   ['avgMs', 'Avg frame ms'], ['worstMs', 'Worst frame ms'], ['frames', 'Frames'], ['seconds', 'Seconds'],
   ['quality', 'Graphics quality'], ['renderWidth', '3D view width'], ['renderHeight', '3D view height'],
-  ['windowMode', 'Window mode'], ['fpsCap', 'FPS limit (0 = none)'], ['boardFx', 'Board animations'],
+  ['windowMode', 'Window mode'], ['fpsCap', 'FPS limit (0 = none)'], ['boardFx', 'Board animations'], ['networkTraffic', 'Network traffic'],
   ['cpu', 'CPU'], ['cores', 'CPU threads'], ['ramGb', 'RAM (GB)'], ['gpu', 'GPU'], ['graphicsApi', 'Graphics API'],
   ['gpuDriver', 'GPU driver'], ['os', 'OS'],
 ];
@@ -124,7 +124,7 @@ export const csvHeader = () => CSV_COLUMNS.map(([, label]) => csvCell(label)).jo
 export const csvRow = (result) => CSV_COLUMNS.map(([key]) => csvCell(result[key])).join(',');
 
 // One result: stats + settings + system, flat (one CSV row).
-//   stats: frameStats(); settings: { quality, fpsCap, windowMode, boardFx };
+//   stats: frameStats(); settings: { quality, fpsCap, windowMode, boardFx, networkTraffic };
 //   render: { width, height }: the 3D view in pixels (the window minus the side panel); system: anonymousSystem()
 export function makeResult({ stats, settings = {}, render = {}, system = {}, gameVersion = '', date = new Date() }) {
   return {
@@ -138,6 +138,7 @@ export function makeResult({ stats, settings = {}, render = {}, system = {}, gam
     windowMode: settings.windowMode ?? '',
     fpsCap: settings.fpsCap ?? 0,
     boardFx: settings.boardFx ? 'on' : 'off',
+    networkTraffic: settings.networkTraffic === false ? 'off' : 'on',
     ...system,
   };
 }

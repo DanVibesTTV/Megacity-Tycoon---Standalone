@@ -301,11 +301,15 @@ function render() {
           <span><input type="checkbox" data-instant="showFps" ${draft.showFps ? 'checked' : ''}> Show frames per second (F3)</span>
         </label>
         <label class="settings-row settings-check"><span>Board animations</span>
-          <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Turn lights and traffic on the property networks</span>
+          <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Turn lights, street cars and the city's moving set pieces</span>
         </label>
+        <label class="settings-row settings-check"><span>Network traffic</span>
+          <span><input type="checkbox" data-instant="networkTraffic" ${draft.networkTraffic ? 'checked' : ''}> Trucks, drones, trains and data on the property networks (one per tier)</span>
+        </label>
+        <p class="settings-hint">Switched off, these aren't drawn at all: fewer draw calls on slower PCs.</p>
         <label class="settings-row"><span>Traffic speed</span>
           <span class="settings-volume">
-            <input type="range" min="${TRAFFIC_SPEED.min}" max="${TRAFFIC_SPEED.max}" step="${TRAFFIC_SPEED.step}" value="${draft.trafficSpeed}" data-traffic="trafficSpeed" aria-label="Traffic speed" ${draft.boardFx ? '' : 'disabled class="muted"'}>
+            <input type="range" min="${TRAFFIC_SPEED.min}" max="${TRAFFIC_SPEED.max}" step="${TRAFFIC_SPEED.step}" value="${draft.trafficSpeed}" data-traffic="trafficSpeed" aria-label="Traffic speed" ${draft.boardFx || draft.networkTraffic ? '' : 'disabled class="muted"'}>
             <output class="settings-traffic-value">${speedLabel(draft.trafficSpeed)}</output>
           </span>
         </label>
@@ -571,7 +575,7 @@ function startRevert(previous) {
 }
 
 // Going back to the previous display settings leaves the sound as it is now.
-const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, trafficSpeed: state.settings.trafficSpeed, showFps: state.settings.showFps, debugMode: state.settings.debugMode, graphicsQuality: state.settings.graphicsQuality });
+const withAudio = (prev) => ({ ...prev, sfxVolume: state.settings.sfxVolume, musicVolume: state.settings.musicVolume, muted: state.settings.muted, boardFx: state.settings.boardFx, networkTraffic: state.settings.networkTraffic, trafficSpeed: state.settings.trafficSpeed, showFps: state.settings.showFps, debugMode: state.settings.debugMode, graphicsQuality: state.settings.graphicsQuality });
 
 function stopRevert() {
   if (revert) clearInterval(revert.timer);
