@@ -6,6 +6,13 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Commercial buildings:** type control can now build. From **tier 2** of a type, buy that type's
+  commercial permit (200) and put one commercial building on one of your squares of that type
+  (150): a Cooling Warehouse for Food, an Implant Clinic, a Server Farm or a Freight Depot. At
+  **tier 3** upgrade it once (250). It doubles that square's tier bonus (triples it upgraded). The
+  building stays with the square when it's sold, traded or taken over, and the price includes it;
+  it only works for an owner with the permit and the tier. Buildings stand in the inner ring, just
+  behind the type networks, in the owner's colour (grey while idle).
 - **Faster city on older PCs:** the plaza city no longer draws things too small to see at the
   board's zoom (people, bikes, crates, bins, benches and rooftop clutter), and the street cars are
   now simple low-poly shapes that keep each car's look. About a third fewer draw calls and close

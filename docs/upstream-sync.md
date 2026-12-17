@@ -56,6 +56,15 @@ The rule text the showcase shows comes from `games/megacity/rules.js`; the showc
 - `tests/megacity-rules.test.mjs` fails on chat, viewer or `!command` wording in the local rulebook;
   keep it passing rather than loosening it.
 
+## Commercial buildings are standalone
+
+The rule `commercial` in `games/megacity/logic.js` (with `COM_NAMES`, `comActive`, `comOptions`,
+`doCommercial`, the `pickCom` phase, build-menu option 7, the bot's commercial candidates, and the
+`com` / `comPermits` state) is the standalone's own; so are its rulebook section in `rules.js`, the
+card rows in `card.js` and the inner-ring view `src/local/commercial-view.js`. Upstream changes to
+fees, takeovers, selling, trading or net worth must keep the building in them (fee: the tier bonus
+× `comMult`; prices: + the building's cost). See docs/commercial-buildings.md.
+
 ## Player pawns are standalone
 
 The pawn model in `games/megacity/renderer.js` (`makePawn`, and the pawn parts of `glow`) is the

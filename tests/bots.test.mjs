@@ -55,7 +55,9 @@ test('hard bots finish ahead of easy bots on average', () => {
   const games = 60;
   for (let k = 0; k < games; k++) {
     const levels = ['hard', 'normal', 'easy', 'normal'];
-    const personas = levels.map((_, i) => ({ focus: 'balanced', style: 'steady', level: levels[(i + k) % 4] }));
+    // Mixed lobbies, as people set them up. (With four identical balanced/steady bots, hard and normal
+    // play almost the same and the order comes down to the seats.)
+    const personas = levels.map((_, i) => ({ focus: ['district', 'type', 'balanced'][(i * 7 + k * 3) % 3], style: ['aggressive', 'steady', 'passive'][(i * 5 + k) % 3], level: levels[(i + k) % 4] }));
     const g = createGame({ seats: ['a', 'b', 'c', 'd'], rng: createRng(500 + k), rules: { maxRounds: 15, trading: 'payday', botPersonas: personas } });
     while (g.decision()) g.apply(g.botChoice());
     g.ranking().forEach((seat, pos) => { place[personas[seat].level] += pos / (personas[seat].level === 'normal' ? 2 : 1); });

@@ -13,20 +13,25 @@ export const PLOTS = [
   { x: 2.4, z: -1.6, kind: 'snap', w: 2, d: 1, max: 6 },
   { x: -2.4, z: -2.85, kind: 'CityTower', rot: Math.PI / 2 },
   { x: 2.4, z: -2.8, kind: 'CitySmall', rot: 0 },
-  { x: -4.25, z: -2.1, kind: 'CitySlim', rot: 0 },
-  { x: 4.25, z: -2.1, kind: 'snap', w: 1, d: 1, max: 5 },
+  { x: -4.25, z: -2.1, kind: 'CitySlim', rot: 0, clear: [16] },
+  { x: 4.25, z: -2.1, kind: 'snap', w: 1, d: 1, max: 5, clear: [29] },
   { x: -3.1, z: -0.15, kind: 'snap', w: 2, d: 1, max: 3 },
   { x: 3.1, z: -0.05, kind: 'CityStation', rot: 0 },
   { x: -3.1, z: 0.8, kind: 'snap', w: 1, d: 1, max: 2 },
   { x: 4.15, z: -1.45, kind: 'HK1', rot: 0 },          // Hong Kong blocks fill the edges
   { x: 3.1, z: 0.78, kind: 'CityPump', rot: 0 },       // the filling station by the dice
   { x: -4.15, z: -1.45, kind: 'HK6', rot: 0 },
-  { x: -2.45, z: -4.2, kind: 'HK5', rot: 0 },
-  { x: 2.45, z: -4.2, kind: 'HK4', rot: 0 },
+  { x: -2.45, z: -4.2, kind: 'HK5', rot: 0, clear: [18, 19] },
+  { x: 2.45, z: -4.2, kind: 'HK4', rot: 0, clear: [26, 27] },
   { x: 0, z: -3.5, kind: 'CityMega', rot: 0 },
   { x: 2.4, z: -2.25, kind: 'CityCyberpunk', rot: 0, replaces: [2, 4] },
   { x: -2.4, z: -2.25, kind: 'CityDystopia', rot: 0, replaces: [1, 3] },
-].map((p) => ({ max: 1, replaces: [], ...p }));
+].map((p) => ({ max: 1, replaces: [], clear: [], ...p }));
+
+// Commercial buildings (commercial-view.js) stand in the inner ring, straight in from their squares.
+// A lot or set piece with `clear: [squares]` reaches into that ring: it makes way (isn't built)
+// while one of those squares has a commercial building.
+export const cleared = (game, squares = []) => squares.some((i) => (game.state.com?.[i] ?? 0) > 0);
 
 // How many lots are built for a number of owned properties: one to start, then one more every
 // ~1.85 properties, so the last block arrives with the board's last property (32).
@@ -92,7 +97,7 @@ export function skylinePlan(game) {
   }
   // A built city block takes over the lots it replaces.
   const gone = new Set(plan.flatMap((t) => PLOTS[t.plot].replaces));
-  return plan.filter((t) => !gone.has(t.plot));
+  return plan.filter((t) => !gone.has(t.plot) && !cleared(game, PLOTS[t.plot].clear));
 }
 
 // The street network as tiles: junctions where runs meet or end, straight pieces between them.

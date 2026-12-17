@@ -6,7 +6,7 @@
 // Text uses **bold** for emphasis. A chapter's focus names what the showcase highlights:
 //   { squares: [i…], districts: [d…], types: ['food'…], all: true }
 
-import { SQUARES, DISTRICTS, TYPES, TYPE_NAMES, TIER_NAMES, CARDS, COUNCIL, DEFAULT_RULES, DISTRICT_SQUARES, TYPE_SQUARES } from './logic.js';
+import { SQUARES, DISTRICTS, TYPES, TYPE_NAMES, TIER_NAMES, COM_NAMES, CARDS, COUNCIL, DEFAULT_RULES, DISTRICT_SQUARES, TYPE_SQUARES } from './logic.js';
 
 const pct = (x) => `${Math.round(x * 100)}%`;
 const times = (x) => `${x}×`;
@@ -46,7 +46,7 @@ function cornerText(R) {
 function goalText(R) {
   return R.maxRounds
     ? [`The game lasts **${R.maxRounds} rounds**. Whoever has the **highest net worth** at the end wins.`,
-      'Net worth = cash + the price of your properties, apartments, type tiers and district permits.']
+      `Net worth = cash + the price of your properties, apartments, type tiers${R.commercial ? ', commercial buildings, commercial permits' : ''} and district permits.`]
     : ['**Last player standing** wins: drive every rival into bankruptcy.',
       'If you cannot pay a debt even after selling everything, you are out, and whoever you owed collects what you had left.'];
 }
@@ -133,6 +133,17 @@ export function rulebook(rules = {}) {
       ],
       focus: { types: ['food'] },
     },
+    ...(R.commercial ? [{
+      id: 'commercial', title: 'Commercial buildings',
+      text: [
+        `From **tier 2** of a type, buy that type's **commercial permit** (**${R.comPermitCost}**) and build **one commercial building** on one of your squares of that type (**${R.comCosts[0]}**). At **tier 3** you may upgrade it once (**${R.comCosts[1]}**).`,
+        `It multiplies that square's tier bonus: **${times(R.comMult[0])}**, upgraded **${times(R.comMult[1])}**.`,
+        'The building belongs to the square. It stays when the square is sold, traded or taken over, and the price includes it.',
+        'It only works for an owner with the type\'s commercial permit and tier 2 or more (the upgrade needs tier 3). Otherwise it stands idle until they get there.',
+        `Food: ${COM_NAMES.food.join(', ')} · Cybernetics: ${COM_NAMES.cyber.join(', ')} · Data: ${COM_NAMES.data.join(', ')} · Transit: ${COM_NAMES.transit.join(', ')}.`,
+      ],
+      focus: { types: ['food'] },
+    }] : []),
     {
       id: 'perks', title: 'Tier 3 perks',
       text: [
@@ -147,7 +158,7 @@ export function rulebook(rules = {}) {
     {
       id: 'takeover', title: 'Hostile takeovers',
       text: [
-        `After paying a rival's fee you may **take the property over** for **${times(R.takeoverPremium)} its price**, paid to the owner.`,
+        `After paying a rival's fee you may **take the property over** for **${times(R.takeoverPremium)} its price**${R.commercial ? ' (a commercial building on it counts toward the price)' : ''}, paid to the owner.`,
         'Once per turn. Not in a district with apartments, and a property just taken over is protected through the next round.',
       ],
       focus: { squares: [DISTRICT_SQUARES[mid][1]] },
@@ -215,7 +226,7 @@ export function rulebook(rules = {}) {
         ...R.aptMult.map((m, k) => [`${k + 1} apartment${k ? 's' : ''}`, b * m]),
         ...TIER_NAMES[q.type].map((n, k) => [`${n} (tier ${k + 1})`, `+${tier(k) - b}`]),
         ['Apartment cost', Math.round(q.price * R.aptCost)],
-        ['Takeover cost', Math.round(q.price * R.takeoverPremium)],
+        ['Takeover cost', `${Math.round(q.price * R.takeoverPremium)}${R.commercial ? ' + 2× its building' : ''}`],
         ['Sells for', Math.round(q.price * R.sellRate)],
       ],
     };
@@ -239,7 +250,8 @@ export function rulebook(rules = {}) {
       title: TYPE_NAMES[t],
       subtitle: `Type · position ${k + 1} in every district`,
       text: [`Squares ${TYPE_SQUARES[t].join(', ')}.`],
-      table: TIER_NAMES[t].map((n, j) => [`${n}`, `${R.tierCounts[j]} owned · ${R.tierCosts[j]} · +${R.tierBonus[j]}× base`]),
+      table: [...TIER_NAMES[t].map((n, j) => [`${n}`, `${R.tierCounts[j]} owned · ${R.tierCosts[j]} · +${R.tierBonus[j]}× base`]),
+        ...(R.commercial ? COM_NAMES[t].map((n, j) => [n, `tier ${j + 2} · ${R.comCosts[j]} · tier bonus ${times(R.comMult[j])}`]) : [])],
     };
   }
 

@@ -317,7 +317,9 @@ export function squareOf(d, o, n, state) {
     case 'build':
       if (o.data?.act === 'build') return o.data.i;
       if (o.data?.act === 'sell') return o.data.item?.i ?? null;
+      if (o.data?.act === 'com') return o.data.i;
       return null;
+    case 'pickCom': return o.data?.i ?? null;
     default: return null;
   }
 }

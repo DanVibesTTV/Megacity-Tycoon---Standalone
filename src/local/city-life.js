@@ -15,7 +15,7 @@
 // Kept out of games/megacity/renderer.js (synced from the stream version).
 
 import * as THREE from 'three';
-import { PLOTS, skylinePlan, cityLevel } from './skyline-plan.js';
+import { PLOTS, skylinePlan, cityLevel, cleared } from './skyline-plan.js';
 import { createTraffic } from './traffic.js';
 import { createCityProps } from './city-props.js';
 import { createInstancer } from './instancer.js';
@@ -25,12 +25,13 @@ const TOP = 0.402;          // the board's top face (as in city-skyline.js)
 const HOVER = 0.014;        // hover cars float this high
 const CARS = ['CarHover', 'CarBubble', 'CarViper', 'CarCountach', 'CarViper2'];
 
-// Set pieces: from city level `at` on. Spots are clear of the streets and lots.
+// Set pieces: from city level `at` on. Spots are clear of the streets and lots. `clear`: they make way
+// for a commercial building on those squares (skyline-plan.js cleared()).
 const PIECES = [
-  { kind: 'Walker', at: 4, x: -4.2, z: -2.8, rot: 0.7 },
+  { kind: 'Walker', at: 4, x: -4.2, z: -2.8, rot: 0.7, clear: [16, 17] },
   { kind: 'HoloBot', at: 6, x: 1.86, z: -4.3, rot: 0 },
   { kind: 'Lift', at: 8, x: -1.86, z: -4.3, rot: Math.PI / 2 },
-  { kind: 'Turret', at: 10, x: 4.28, z: -2.8, rot: -2.4 },
+  { kind: 'Turret', at: 10, x: 4.28, z: -2.8, rot: -2.4, clear: [28, 29] },
 ];
 // Cars waiting at the filling station's pumps (station-relative), once it is built.
 const PUMP_CARS = [{ kind: 'CarBubble', x: -0.15, z: 0.0, rot: 0 }, { kind: 'CarCountach', x: 0.15, z: 0.0, rot: Math.PI }];
@@ -51,6 +52,7 @@ export function createCityLife(stage, { lib, seed = 7 }) {
   stage.scene.add(root);
   let animated = true, speedMul = 1, disposed = false, level = -1;
   let density = 1, lastGame = null; // graphics quality: share of the cars (setDensity)
+  let lastClear = ''; // which set pieces are making way for commercial buildings
   const mixers = new Set();
 
   const spawn = (kind, parent = root) => {
@@ -95,9 +97,9 @@ export function createCityLife(stage, { lib, seed = 7 }) {
   // ── set pieces, the station's cars ──
   const rand = rng(seed);
   const pieces = new Map(); // index → [models]
-  function setPieces(lvl) {
+  function setPieces(lvl, game = null) {
     PIECES.forEach((p, i) => {
-      const want = lvl >= p.at;
+      const want = lvl >= p.at && !(game && cleared(game, p.clear));
       if (want === pieces.has(i)) return;
       if (!want) { pieces.get(i).forEach(drop); pieces.delete(i); return; }
       const list = [];
@@ -173,10 +175,13 @@ export function createCityLife(stage, { lib, seed = 7 }) {
       const built = new Set(skylinePlan(game).map((t) => t.plot));
       props.sync(lvl, built); // also catches towers rebuilt taller
       if (!animated) { props.work(true); frame(); stage.invalidate?.(); }
-      if (lvl === level) return;
+      const clearKey = PIECES.map((p) => +cleared(game, p.clear)).join('');
+      if (lvl === level && clearKey === lastClear) return;
+      if (lvl === level) { lastClear = clearKey; setPieces(animated ? lvl : 0, game); stage.invalidate?.(); return; }
       level = lvl;
+      lastClear = clearKey;
       setCars(lvl && animated ? Math.round(Math.min(12, 1 + Math.floor(lvl * 0.6)) * density) : 0);
-      setPieces(animated ? lvl : 0);
+      setPieces(animated ? lvl : 0, game);
       setPumpCars(animated ? built : new Set());
       for (const m of mixers) m.update(0);
       frame();
