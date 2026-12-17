@@ -1316,8 +1316,10 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   const note = (t) => { botCtx?.notes?.push(t); };
   const intent = (t) => { if (botCtx?.notes) botCtx.intent = t; };
   // A number in [0, 1) fixed by the position (no RNG drawn): easy bots' slips and hesitation.
-  function botRoll(g, salt) {
-    const key = `${s.round}|${s.current}|${g}|${P(g).pos}|${P(g).cash}|${s.phase}|${s.dice?.join(',') ?? ''}|${salt}`;
+  // phase = false: the same number in every phase of the turn (the reserve, so a voucher the build
+  // phase wants to use isn't turned down in the permit list a step later).
+  function botRoll(g, salt, phase = true) {
+    const key = `${s.round}|${s.current}|${g}|${P(g).pos}|${P(g).cash}|${phase ? s.phase : ''}|${s.dice?.join(',') ?? ''}|${salt}`;
     let h = 2166136261;
     for (let k = 0; k < key.length; k++) h = Math.imul(h ^ key.charCodeAt(k), 16777619);
     h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13;
@@ -1330,7 +1332,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   function reserve(g) {
     const z = persona(g);
     let r = (150 + 10 * Math.min(s.round, 10)) * z.style.reserve;
-    if (z.level.noise) r *= 1 + z.level.noise * (botRoll(g, 1) * 2 - 1);
+    if (z.level.noise) r *= 1 + z.level.noise * (botRoll(g, 1, false) * 2 - 1);
     if (z.level.lookahead) r = Math.max(r, danger(g) * 0.8);
     return Math.round(r);
   }
@@ -1501,7 +1503,9 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
       cands.push({ k: idx((x) => x.act === 'upgrade' && x.t === t), gain: (fees + (s.bought[g][k] === 2 ? 40 : 0)) / R.tierCosts[s.bought[g][k]], kind: 'tier', what: TIER_NAMES[t][s.bought[g][k]] });
     }
     // Commercial: fee gained per credit, like the rest (the permit is paid with the first building).
-    for (const o of comOptions(g)) {
+    // Hard bots look at the clock: no new commercial building that can't pay off before the end.
+    const comLate = z.level.lookahead && R.maxRounds && R.maxRounds - s.round < 3;
+    for (const o of comLate ? [] : comOptions(g)) {
       if (o.disabled) continue;
       const { act, t } = o.data;
       const k = idx((x) => x.act === act && x.t === t && x.i === o.data.i);
