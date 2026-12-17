@@ -56,7 +56,7 @@ const wrap = (u) => ((u % 1) + 1) % 1;
 
 // Point at lap position u (0..1, the way the squares count up) on the octagon with apothem ap.
 // round > 0: the octagon's corners are arcs of that radius.
-function lanePt(ap, u, y = 0, round = 0) {
+export function lanePt(ap, u, y = 0, round = 0) {
   const r = ap / C8;
   const e = wrap(u) * 8;
   const k = Math.floor(e), t = e - k;

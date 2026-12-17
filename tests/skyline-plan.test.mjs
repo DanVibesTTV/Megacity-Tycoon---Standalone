@@ -53,3 +53,16 @@ test('the street network has a junction tile wherever runs meet and no overlappi
   for (const r of runs) assert.ok(r.len > 0);
   assert.ok(junctions.some((j) => j.dirs.length === 3) && junctions.some((j) => j.dirs.length === 2));
 });
+
+test('lots that reach the inner ring make way for commercial buildings on their squares', () => {
+  const owner = []; for (let i = 1; i < 40; i++) if (i % 5) owner[i] = i % 3; // the whole board: every lot
+  const game = fakeGame({ owner });
+  const hk5 = PLOTS.findIndex((p) => p.kind === 'HK5');
+  assert.ok(skylinePlan(game).some((t) => t.plot === hk5));
+  game.state.com = new Array(40).fill(0);
+  game.state.com[19] = 1;
+  assert.ok(!skylinePlan(game).some((t) => t.plot === hk5), 'HK5 gives way to the building of square 19');
+  game.state.com[19] = 0;
+  game.state.com[22] = 2; // a square no lot reaches
+  assert.ok(skylinePlan(game).some((t) => t.plot === hk5));
+});

@@ -1847,7 +1847,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     seatStatus: (g) => (P(g).out ? 'bankrupt' : `${P(g).cash.toLocaleString('en-US')} cr${P(g).jail ? ' · detained' : ''}${s.stakes[g] ? ` · stake in ${name(s.stakes[g].target)}` : ''}`),
     canBack: (g) => !P(g).out,
     canVote: () => false, // seated players never vote on chat's cards (doc: the city stays neutral)
-    netWorth, fee, tier, setBackers, rejoin,
+    netWorth, fee, tier, comActive, setBackers, rejoin,
     save: () => JSON.parse(JSON.stringify(s)),
     saveLabel: () => (R.maxRounds ? `Round ${Math.min(s.round, R.maxRounds)} / ${R.maxRounds}` : `Round ${s.round}`),
   };

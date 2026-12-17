@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { Stage } from '../../renderer/stage.js';
 import { createRenderer } from '../../games/megacity/renderer.js';
 import { squarePolygon } from '../../games/megacity/board.js';
-import { SQUARES, DISTRICTS, TYPE_NAMES } from '../../games/megacity/logic.js';
+import { SQUARES, DISTRICTS, TYPE_NAMES, COM_NAMES } from '../../games/megacity/logic.js';
 import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
 import { Sfx } from '../../renderer/audio.js';
@@ -22,6 +22,7 @@ import { Music } from './music.js';
 import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
+import { createCommercialView } from './commercial-view.js';
 import { loadModels, prefetchModels, modelProgress } from './models.js';
 import { createLod } from './lod.js';
 import { STREET_DENSITY } from '../settings/display.js';
@@ -313,7 +314,7 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   stopLoading();
   if (token !== runToken) return;
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
-  current = { match, view, fx, nets: null, sky: null, models, turnSeat: null, watch: false, net, client, bench };
+  current = { match, view, fx, nets: null, com: null, sky: null, models, turnSeat: null, watch: false, net, client, bench };
   // Debug mode: the bots' decision log. Only where the bots run (not on a joined player's PC).
   botLog.follow(client ? null : match);
   $('#btn-save').hidden = !!(net || client || bench);   // online games aren't saved
@@ -336,6 +337,9 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   current.nets.setVehicles(getSettings().networkTraffic);
   current.nets.setSpeed(getSettings().trafficSpeed);
   current.nets.sync(match.game);
+  // Commercial buildings in the inner ring (rule "commercial").
+  current.com = createCommercialView(st, { colors: seats.map((p) => p.color), models });
+  current.com.sync(match.game);
   // The plaza skyline from the BuildSnap kit, growing with the city (models only).
   if (models?.snapKit) {
     current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, roadKit: models.roadKit, colors: seats.map((p) => p.color) });
@@ -454,7 +458,7 @@ async function benchLoop(token) {
   // otherwise be made the first time each is seen), and the camera starts circling.
   lod?.prepare();
   orbitCamera(stage, runMs, () => cancelled() || done);
-  const sync = (game) => { current.nets.sync(game); current.sky?.sync(game); current.life?.sync(game); };
+  const sync = (game) => { current.nets.sync(game); current.com?.sync(game); current.sky?.sync(game); current.life?.sync(game); };
   try {
     while (!done && !cancelled()) {
       let { match } = current;
@@ -596,6 +600,7 @@ async function loop(token) {
     presenting = false;
     if (token !== runToken) return;
     current.nets.sync(match.game);
+    current.com?.sync(match.game);
     current.sky?.sync(match.game);
     current.life?.sync(match.game);
     if (!current.net && result.events.some((e) => e.type === 'round')) saves.put('auto', match.save());
@@ -652,6 +657,7 @@ async function clientLoop(token) {
     presenting = false;
     if (token !== runToken) return;
     current.nets.sync(m.game);
+    current.com?.sync(m.game);
     current.sky?.sync(m.game);
     current.life?.sync(m.game);
   }
@@ -696,6 +702,7 @@ async function runSimulation(token) {
   presenting = false;
   if (token !== runToken) return;
   current.nets.sync(match.game);
+  current.com?.sync(match.game);
   current.sky?.sync(match.game);
   current.life?.sync(match.game);
   renderPlayers();
@@ -774,6 +781,7 @@ function quitView() {
   if (picker) picker = null;
   try { current?.fx.dispose(); } catch (err) { console.warn(err); }
   try { current?.nets?.dispose(); } catch (err) { console.warn(err); }
+  try { current?.com?.dispose(); } catch (err) { console.warn(err); }
   try { current?.sky?.dispose(); } catch (err) { console.warn(err); }
   try { current?.life?.dispose(); } catch (err) { console.warn(err); }
   try { current?.view.dispose(); } catch (err) { console.warn(err); }
@@ -1010,7 +1018,8 @@ function squareInfo(sq) {
   const who = owner >= 0 ? current.match.players[owner] : null;
   const apts = s.apts[sq] ? ` · ${s.apts[sq]} apt` : '';
   return `<b>${esc(q.name)}</b><small>${esc(DISTRICTS[q.district].name)} · ${esc(TYPE_NAMES[q.type])} · ${q.price} cr${apts}</small>
-    <small>${who ? `Owner: <span style="color:${esc(who.color)}">${esc(who.name)}</span>` : 'Unowned'}</small>`;
+    <small>${who ? `Owner: <span style="color:${esc(who.color)}">${esc(who.name)}</span>` : 'Unowned'}</small>${s.com?.[sq] ? `
+    <small>${esc(COM_NAMES[q.type][s.com[sq] - 1])} · ${current.match.game.comActive?.(sq) ? 'working' : 'idle'}</small>` : ''}`;
 }
 
 function wireBoardMouse() {
