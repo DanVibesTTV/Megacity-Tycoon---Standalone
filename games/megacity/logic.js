@@ -148,6 +148,16 @@ export const DEFAULT_RULES = {
   tradeSeconds: 20,
   botProfiles: null,         // per seat: 'district' | 'type' | 'mixed' | 'random' (default mixed)
   botPersonas: null,         // standalone: per seat { focus, style, level } (see BOT_FOCUS below), or null
+  // EXPERIMENT (thread "Evaluate type buildings and permits"): commercial type buildings.
+  // A type permit (one per type) lets a player build one commercial site on a square of that type,
+  // upgraded one level per type tier held. Level 3 = immune to hostile takeovers.
+  typeBuildings: false,
+  typePermitCost: 250,
+  comCosts: [100, 200, 300],
+  comMult: [1.5, 2, 3],      // fee multiplier at level 1/2/3
+  comScope: 'site',          // 'site' = only the building's square | 'type' = all of the owner's squares of that type
+  comPart: 'total',          // 'total' = multiplies the whole fee (apartments too) | 'tier' = only the type-tier bonus
+  comImmune: true,           // level 3 site cannot be taken over
 };
 
 const CASH_STEPS = [0, 50, 100, 200, -50, -100, -200]; // + = proposer pays the rival
@@ -220,7 +230,9 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   // Save and continue: a saved snapshot replaces the fresh state (no RNG is drawn above for it).
   if (saved) Object.assign(s, JSON.parse(JSON.stringify(saved)));
   s.stakes ??= seats.map(() => null); // per seat: { target, type, since, price } (saves from before stakes)
-  s.stakeOffer ??= null;              // { seat, kind: 'buy' | 'switch' } until the end of that turn
+  s.stakeOffer ??= null;
+  s.tpermit ??= seats.map(() => [false, false, false, false]); // experiment: type permits per seat
+  s.com ??= new Array(40).fill(0);                               // experiment: commercial level on a square              // { seat, kind: 'buy' | 'switch' } until the end of that turn
 
   const P = (g) => s.players[g];
   const name = (g) => cap(s.seats[g]);
@@ -244,6 +256,17 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     while (k > 0 && c < R.tierCounts[k - 1]) k--;
     return k;
   }
+  // Experiment: commercial sites. Effective level is capped by the owner's current tier.
+  const comSite = (g, t) => TYPE_SQUARES[t].find((i) => s.owner[i] === g && s.com[i] > 0) ?? -1;
+  const comLevel = (i) => (s.owner[i] < 0 || !s.com[i] ? 0 : Math.min(s.com[i], tier(s.owner[i], SQUARES[i].type)));
+  function comFactor(i) {
+    if (!R.typeBuildings) return 1;
+    const g = s.owner[i];
+    const site = R.comScope === 'type' ? comSite(g, SQUARES[i].type) : i;
+    const l = site >= 0 ? comLevel(site) : 0;
+    return l ? R.comMult[l - 1] : 1;
+  }
+  const immune = (i) => R.typeBuildings && R.comImmune && comLevel(i) >= 3;
   const aptCost = (i) => {
     let c = SQUARES[i].price * R.aptCost;
     if (effect('construction')) c *= 0.75;
@@ -260,7 +283,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     let dm = 1;
     if (ownsDistrict(g, q.district) && hasPermit(g, q.district)) dm = s.apts[i] > 0 ? R.aptMult[s.apts[i] - 1] : R.fullDistrictMult;
     const t = tier(g, q.type);
-    let f = b * dm + b * (t ? R.tierBonus[t - 1] : 0);
+    const cf = comFactor(i);
+    let f = R.comPart === 'tier' ? b * dm + b * (t ? R.tierBonus[t - 1] : 0) * cf : (b * dm + b * (t ? R.tierBonus[t - 1] : 0)) * cf;
     if (effect('rentcap', (e) => e.district === q.district)) f /= 2;
     if (q.type === 'food' && effect('foodshortage')) f *= 2;
     if (effect('typeboom', (e) => e.type === q.type)) f *= 2;
@@ -272,7 +296,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   function canTakeover(g, i) {
     const o = s.owner[i];
     return o >= 0 && o !== g && !s.takeoverUsed && !effect('crackdown') && !P(o).shield
-      && !districtHasApts(SQUARES[i].district) && s.round > s.protect[i] && P(g).cash >= takeoverCost(i);
+      && !districtHasApts(SQUARES[i].district) && s.round > s.protect[i] && P(g).cash >= takeoverCost(i) && !immune(i);
   }
 
   function buildable(g) {
@@ -316,10 +340,11 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     for (const i of owned(g)) {
       v += s.apts[i] * Math.round(aptCost(i) * R.sellRate);
       v += Math.round(SQUARES[i].price * R.sellRate);
+      for (let l = 0; l < s.com[i]; l++) v += Math.round(R.comCosts[l] * R.sellRate);
     }
     return v;
   }
-  const tradable = (g) => owned(g).filter((i) => !districtHasApts(SQUARES[i].district));
+  const tradable = (g) => owned(g).filter((i) => !districtHasApts(SQUARES[i].district) && !s.com[i]);
 
   function netWorth(g) {
     if (P(g).out) return 0;
@@ -328,6 +353,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     s.bought[g].forEach((k) => { for (let j = 0; j < k; j++) v += R.tierCosts[j]; });
     s.permits[g].forEach((has, d) => { if (has) v += permitCost(d); });
     if (s.stakes[g]) v += Math.round(s.stakes[g].price * R.stakeNetWorth);
+    s.tpermit[g].forEach((has) => { if (has) v += R.typePermitCost; });
+    for (const i of owned(g)) for (let l = 0; l < s.com[i]; l++) v += R.comCosts[l];
     return v;
   }
 
@@ -388,7 +415,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   function bankrupt(g, to, events, log) {
     const p = P(g);
     const leftover = p.cash + liquidationValue(g);
-    for (const i of owned(g)) { s.owner[i] = -1; s.apts[i] = 0; s.protect[i] = 0; }
+    for (const i of owned(g)) { s.owner[i] = -1; s.apts[i] = 0; s.protect[i] = 0; s.com[i] = 0; }
+    s.tpermit[g] = [false, false, false, false];
     s.bought[g] = [0, 0, 0, 0];
     s.permits[g].fill(false);
     s.stakes[g] = null;
@@ -754,7 +782,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     // Keeps the stream moving: a build phase with nothing to build, upgrade, trade or permit ends itself.
     if (s.phase === 'build' && R.skipEmptyBuild) {
       const menu = buildMenu(s.current);
-      if (![0, 1, 4, 5, 6].some((k) => menu[k] && !menu[k].disabled)) return endTurn(events, log); // 6: stake (when on)
+      if (![0, 1, 4, 5, 6].some((k) => menu[k] && !menu[k].disabled) && !(R.typeBuildings && comOptions(s.current).length)) return endTurn(events, log); // 6: stake (when on)
     }
   }
 
@@ -781,6 +809,25 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
   const completesFor = (g, i) => !R.tradeCompletes && DISTRICT_SQUARES[SQUARES[i].district].every((j) => j === i || s.owner[j] === g);
   const cashLabel = (c, rival) => (c === 0 ? 'Even swap' : c > 0 ? `You add ${c}` : `${name(rival)} adds ${-c}`);
 
+  // Experiment: what g can do with type permits / commercial sites now.
+  function comOptions(g) {
+    const out = [];
+    TYPES.forEach((t, k) => {
+      const tr = tier(g, t);
+      if (!tr) return;
+      if (!s.tpermit[g][k]) {
+        if (P(g).cash >= R.typePermitCost) out.push({ label: `Buy ${TYPE_NAMES[t]} permit (${R.typePermitCost})`, data: { act: 'tpermit', t } });
+        return;
+      }
+      const site = comSite(g, t);
+      const lvl = site >= 0 ? s.com[site] : 0;
+      if (lvl >= tr || lvl >= 3 || P(g).cash < R.comCosts[lvl]) return;
+      const sqs = site >= 0 ? [site] : TYPE_SQUARES[t].filter((i) => s.owner[i] === g);
+      for (const i of sqs) out.push({ label: `Commercial ${lvl + 1} on ${sqName(i)} (${R.comCosts[lvl]})`, data: { act: 'commercial', t, i } });
+    });
+    return out;
+  }
+
   // ---------- decisions ----------
   const back = { label: 'Back', alias: 'back' };
 
@@ -804,6 +851,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
     for (const i of b) options.push({ label: `Build on ${sqName(i)}`, hidden: true, data: { act: 'build', i } });
     for (const t of u) options.push({ label: `Upgrade ${TYPE_NAMES[t]}`, hidden: true, data: { act: 'upgrade', t } });
     for (const it of sl) options.push({ label: `Sell ${sqName(it.i)}`, hidden: true, data: { act: 'sell', item: it } });
+    if (R.typeBuildings) for (const o of comOptions(g)) options.push({ ...o, hidden: true });
     return options;
   }
 
@@ -951,7 +999,7 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
 
   function sell(g, it, events, log) {
     if (it.kind === 'apt') s.apts[it.i]--;
-    else { s.owner[it.i] = -1; s.protect[it.i] = 0; if (P(g).fence) P(g).fence = false; }
+    else { s.owner[it.i] = -1; s.protect[it.i] = 0; if (P(g).fence) P(g).fence = false; for (let l = 0; l < s.com[it.i]; l++) it.value += Math.round(R.comCosts[l] * R.sellRate); s.com[it.i] = 0; }
     P(g).cash += it.value;
     events.push({ type: 'sell', seat: g, sq: it.i, kind: it.kind, amount: it.value });
     log.push(`${name(g)} sells ${it.kind === 'apt' ? 'an apartment on ' : ''}${sqName(it.i)} for ${it.value}`);
@@ -1036,6 +1084,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
           p.cash -= cost;
           P(from).cash += cost;
           s.owner[sq] = g;
+          if (s.com[sq]) events.push({ type: 'comLost', seat: from, sq, level: s.com[sq] });
+          s.com[sq] = 0;
           s.protect[sq] = s.round + 1;
           s.takeoverUsed = true;
           events.push({ type: 'takeover', seat: g, from, sq, cost });
@@ -1108,6 +1158,8 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
         if (a === 'build') doBuild(g, opt.data.i, events, log);
         if (a === 'upgrade') doUpgrade(g, opt.data.t, events, log);
         if (a === 'sell') sell(g, opt.data.item, events, log);
+        if (a === 'tpermit') { const k = TYPES.indexOf(opt.data.t); p.cash -= R.typePermitCost; s.tpermit[g][k] = true; events.push({ type: 'tpermit', seat: g, typeId: opt.data.t, cost: R.typePermitCost }); }
+        if (a === 'commercial') { const l = s.com[opt.data.i]; p.cash -= R.comCosts[l]; s.com[opt.data.i] = l + 1; events.push({ type: 'commercial', seat: g, typeId: opt.data.t, sq: opt.data.i, level: l + 1, cost: R.comCosts[l] }); }
         break;
       }
       case 'stakeRival':
@@ -1417,6 +1469,28 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
       const step = R.tierBonus[s.bought[g][k]] - (s.bought[g][k] ? R.tierBonus[s.bought[g][k] - 1] : 0);
       const fees = TYPE_SQUARES[t].filter((i) => s.owner[i] === g).reduce((a, i) => a + base(i) * step, 0);
       cands.push({ k: idx((x) => x.act === 'upgrade' && x.t === t), gain: (fees + (s.bought[g][k] === 2 ? 40 : 0)) / R.tierCosts[s.bought[g][k]], kind: 'tier', what: TIER_NAMES[t][s.bought[g][k]] });
+    }
+    if (R.typeBuildings) {
+      const opts2 = decision().options;
+      opts2.forEach((o, k) => {
+        if (o.disabled || !o.data || (o.data.act !== 'tpermit' && o.data.act !== 'commercial')) return;
+        const { t } = o.data;
+        const sqs = TYPE_SQUARES[t].filter((i) => s.owner[i] === g);
+        const feeSum = () => sqs.reduce((a, i) => a + fee(i), 0);
+        if (o.data.act === 'tpermit') {
+          if (P(g).cash - R.typePermitCost - R.comCosts[0] < res) return;
+          // value of the first building on the best square, over permit + first building
+          let best = 0;
+          for (const i of sqs) { const before = feeSum(); s.com[i] = 1; const gain = feeSum() - before; s.com[i] = 0; best = Math.max(best, gain); }
+          cands.push({ k, gain: best / (R.typePermitCost + R.comCosts[0]), kind: 'tier', what: `${TYPE_NAMES[t]} permit` });
+        } else {
+          const i = o.data.i;
+          const l = s.com[i];
+          if (P(g).cash - R.comCosts[l] < res) return;
+          const before = feeSum(); s.com[i] = l + 1; const gain = feeSum() - before; s.com[i] = l;
+          cands.push({ k, gain: (gain + (l === 2 && R.comImmune ? 30 : 0)) / R.comCosts[l], kind: 'tier', what: `commercial ${l + 1} on ${sqName(i)}` });
+        }
+      });
     }
     if (!cands.length) {
       const all = buildable(g).length + upgradable(g).length;
