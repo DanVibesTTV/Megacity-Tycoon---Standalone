@@ -28,7 +28,7 @@ export const BENCH = Object.freeze({
   maxWarmupSeconds: 20,
   settleSeconds: 2,   // the warm-up ends after this long without a hitch (see settled())
   modeId: 'classic',
-  seed: 13,           // all six players are still in at round 19 with this seed (tests check it)
+  seed: 60,           // all six players are still in at round 19 with this seed (tests check it; was 13 before commercial buildings)
   round: 19,
 });
 
