@@ -377,7 +377,7 @@ function drawPanel(cv, state, rules, active) {
 }
 
 // models (standalone, optional): 3D model factories from src/local/models.js — pawn(color),
-// aptLevel(k, color, square), aptY(k). Without them the built-in shapes are used. skyline (standalone):
+// aptTower(n, color, square). Without them the built-in shapes are used. skyline (standalone):
 // false skips the plaza's box towers (src/local/city-skyline.js builds them from the BuildSnap kit).
 export function createRenderer(stage, { seats, networks = true, models = null, skyline: ownSkyline = true }) {
   const colors = seats.map((s) => s.color);
@@ -439,22 +439,31 @@ export function createRenderer(stage, { seats, networks = true, models = null, s
   const towerTurn = (i) => { const o = squareFrame(i).out; return Math.atan2(o[0], o[1]); };
   function setTower(i, n, color, animate = false) {
     const t = towerFor(i);
-    while (t.levels.length > n) t.levels.pop().removeFromParent();
-    const grows = [];
-    while (t.levels.length < n) {
-      const k = t.levels.length;
-      const custom = models?.aptLevel?.(k, color, i); // i: the tower's own look (standalone)
-      if (custom) { // standalone: apartment modules stacked floor by floor
-        custom.position.y = models.aptY(k);
+    // Standalone: one whole apartment building per level (models.aptTower), swapped as it grows.
+    if (models?.aptTower && t.n !== n) {
+      const old = t.levels.pop();
+      old?.removeFromParent();
+      t.n = n;
+      const custom = n > 0 ? models.aptTower(n, color, i) : null; // i: the tower's own look
+      if (custom) {
         custom.rotation.y = towerTurn(i);
         t.group.add(custom);
         t.levels.push(custom);
         if (animate) {
-          custom.scale.y = 0.01;
-          grows.push(stage.animate(420, (q) => { custom.scale.y = Math.max(0.01, q); }, ease.outBack));
+          const from = old ? Math.min(1, (old.userData.height ?? 0) / custom.userData.height) : 0.01;
+          custom.scale.y = from;
+          return stage.animate(420, (q) => { custom.scale.y = Math.max(0.01, from + (1 - from) * q); }, ease.outBack);
         }
-        continue;
       }
+    }
+    if (models?.aptTower) {
+      for (const l of t.levels) l.userData.tint?.(color);
+      return Promise.resolve();
+    }
+    while (t.levels.length > n) t.levels.pop().removeFromParent();
+    const grows = [];
+    while (t.levels.length < n) {
+      const k = t.levels.length;
       const level = new THREE.Group();
       const w = 0.62 - k * 0.07;
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, LEVEL_H * 0.82, w), new THREE.MeshStandardMaterial({ color: 0x17122a, roughness: 0.5, metalness: 0.3 }));

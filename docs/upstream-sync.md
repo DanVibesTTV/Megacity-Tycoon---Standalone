@@ -125,8 +125,8 @@ decision kind, make sure bots can answer it (`tests/simulate-rest.test.mjs` play
 `games/megacity/renderer.js` takes an optional `models` (from `src/local/models.js`) in
 `createRenderer`. With it, pawns come from `modelPawn()` (the BOT BLAST model; same `userData` keys
 as `makePawn`, plus `model`), `move` events walk the pawn square by square (`walkPath()`) instead of
-hopping, and `setTower()` stacks the apartment modules (`aptLevel`, `aptY`, recoloured through
-`userData.tint`). `createRenderer({ skyline: false })` skips the plaza's box towers
+hopping, and `setTower()` shows one whole apartment building per level (`aptTower(n, color, square)`, swapped as
+the tower grows, recoloured through `userData.tint`). `createRenderer({ skyline: false })` skips the plaza's box towers
 (`buildSkyline()`); `src/local/city-skyline.js` builds the plaza from the BuildSnap kit instead. Keep these hooks when porting renderer changes; without `models` the renderer
 behaves exactly like upstream. The models, their credits and how they are built:
 `assets/models/CREDITS.md`.

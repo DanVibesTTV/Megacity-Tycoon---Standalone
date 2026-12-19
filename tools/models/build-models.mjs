@@ -18,17 +18,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
-import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh, metalRough } from '@gltf-transform/functions';
+import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh, metalRough, mergeDocuments } from '@gltf-transform/functions';
 import * as THREE from '../../vendor/three/three.module.js';
 import { lowPolyCar } from './low-poly-car.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../../assets/models');
 const SRC = process.argv[2];
-// `lowcars` alone needs no pack: it re-bakes the cars already in assets/models.
-if (process.argv[3] !== 'lowcars' && (!SRC || !fs.existsSync(SRC))) {
+// `lowcars` and `apartments` need no pack: they use assets/models and models-src.
+const NO_PACK = ['lowcars', 'apartments'];
+if (!NO_PACK.includes(process.argv[3]) && (!SRC || !fs.existsSync(SRC))) {
   console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
   process.exit(1);
 }
@@ -393,35 +394,61 @@ async function buildAerotrain() {
 // AptBase (ground floor with the scaffold and billboard), AptMid (a window floor) and AptTop (the
 // roof floor). Each module stands on its own y = 0; extras.stack is the height the next module
 // sits at. Tier 1 = base, 2 = base + mid, 3 = base + 2 × mid, 4 = base + 2 × mid + top.
+// Daniel's own apartment buildings (models-src/apartments/, made in Blender at board scale, so
+// nothing is scaled): four whole buildings, one per level (AptStage1–4), and the floors and roof
+// that can be stacked on them (AptFloor1–3, AptRoof). Each part stands on y = 0, centred on x/z,
+// its door facing +Z; extras.height is how tall it is. Needs no asset pack.
+const APT_SRC = path.resolve(here, '../../models-src/apartments');
+const APT_PARTS = {
+  AptStage1: 'megacity-apt1', AptStage2: 'megacity-apt2', AptStage3: 'megacity-apt3', AptStage4: 'megacity-apt_module_4',
+  AptFloor1: 'megacity-apt_module_1', AptFloor2: 'megacity-apt_module_2', AptFloor3: 'megacity-apt_module_3', AptRoof: 'megacity-apt_module_roof',
+};
 async function buildApartments() {
-  const folder = 'cyberpunk_2077_inspired_building_modular_pbr';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  playerGlow(doc, ['Material.012', 'Material.013'], { strength: 1.6 }); // the NO ENTRY tapes
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  const scene = doc.getRoot().listScenes()[0];
-  const box0 = boundsOf(scene.listChildren());
-  const S = 0.58 / Math.max(box0.max.x - box0.min.x, box0.max.z - box0.min.z);
-  const c0 = box0.getCenter(new THREE.Vector3());
-  wrap(doc, 'tmp', new THREE.Matrix4().makeScale(S, S, S).multiply(new THREE.Matrix4().makeTranslation(-c0.x, -box0.min.y, -c0.z)));
+  const doc = new Document();
+  doc.createBuffer();
+  const target = doc.createScene('apartments');
+  doc.getRoot().setDefaultScene(target);
+  for (const [name, file] of Object.entries(APT_PARTS)) {
+    const src = await io.read(path.join(APT_SRC, `${file}.glb`));
+    const scenes = new Set(doc.getRoot().listScenes());
+    mergeDocuments(doc, src);
+    const group = doc.createNode(name);
+    for (const sc of doc.getRoot().listScenes()) {
+      if (scenes.has(sc)) continue;
+      for (const n of sc.listChildren()) { sc.removeChild(n); group.addChild(n); }
+      sc.dispose();
+    }
+    target.addChild(group);
+  }
+  for (const b of doc.getRoot().listBuffers().slice(1)) b.dispose();
+  for (const a of doc.getRoot().listAccessors()) a.setBuffer(doc.getRoot().listBuffers()[0]);
   bakeTransforms(doc);
-  const isIn = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
-  // Source heights (model units): ground floor to 2.83, tape of the window floor at 2.49, the roof
-  // floor's tape at 6.16, roof at 10.11.
-  const y = (v) => (v - box0.min.y) * S;
-  const g = regroup(doc, {
-    AptBase: isIn(/^(Cube\.013|Plane\.00[13679]_|Plane\.003_)/),
-    AptMid: isIn(/^(Cube\.00[27]_|Cube\.001_|Cube\.005_|Text_8|Text\.001_)/),
-    AptTop: isIn(/^(Cube\.003_|Cube\.004_|Cube\.00[68]_|Cube_11|Text\.002_|Plane_12|Plane\.00[245]_)/),
-  });
-  // Cube.013 holds the base slab and orange trims up the window floor: split it at the cut.
-  splitByHeight(doc, g.AptBase, g.AptMid, y(2.86));
-  shift(g.AptMid, 0, -y(2.49), 0);
-  shift(g.AptTop, 0, -y(6.16), 0);
-  g.AptBase.setExtras({ stack: +y(2.49).toFixed(4), credit: 'building' });
-  g.AptMid.setExtras({ stack: +(y(6.16) - y(2.49)).toFixed(4) });
-  g.AptTop.setExtras({ stack: +(y(10.11) - y(6.16)).toFixed(4) });
-  await finish(doc, 'apartments.glb', { size: 1024, ratio: 0.6, error: 0.002, joinMeshes: true });
-  copyLicense(folder, 'cyberpunk-building-modular');
+  for (const group of target.listChildren()) {
+    const box = boundsOf([group]);
+    const c = box.getCenter(new THREE.Vector3());
+    shift(group, -c.x, -box.min.y, -c.z);
+    group.setExtras({ height: +(box.max.y - box.min.y).toFixed(4) });
+  }
+  // One copy of each material (Blender suffixes .001 …); glass without transmission, which costs
+  // three.js a second render of the scene every frame.
+  const byName = new Map();
+  for (const m of doc.getRoot().listMaterials()) {
+    const key = m.getName().replace(/\.\d+$/, '');
+    const keep = byName.get(key);
+    if (keep) {
+      for (const prim of doc.getRoot().listMeshes().flatMap((x) => x.listPrimitives())) if (prim.getMaterial() === m) prim.setMaterial(keep);
+      m.dispose();
+      continue;
+    }
+    byName.set(key, m.setName(key));
+    if (m.getExtension('KHR_materials_transmission')) m.setBaseColorFactor([0.3, 0.4, 0.5, 1]).setRoughnessFactor(0.15).setMetallicFactor(0.4);
+    for (const ext of ['KHR_materials_transmission', 'KHR_materials_ior', 'KHR_materials_specular', 'KHR_materials_emissive_strength', 'KHR_materials_volume']) m.setExtension(ext, null);
+    if (key === 'PLAYER_GLOW') m.setEmissiveFactor([1, 1, 1]).setExtras({ playerGlow: true, strength: 1.4 });
+  }
+  if (!byName.has('PLAYER_GLOW')) throw new Error('apartments: no PLAYER_GLOW material');
+  const dropped = ['KHR_materials_transmission', 'KHR_materials_ior', 'KHR_materials_specular', 'KHR_materials_emissive_strength', 'KHR_materials_volume'];
+  for (const e of doc.getRoot().listExtensionsUsed()) if (dropped.includes(e.extensionName)) e.dispose();
+  await finish(doc, 'apartments.glb', { ratio: 1, joinMeshes: true });
 }
 
 // Triangles of `from`'s meshes whose centre is above `cut` move to a new node under `to`.
