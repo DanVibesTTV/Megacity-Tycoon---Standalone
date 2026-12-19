@@ -59,16 +59,14 @@ export function createCommercialView(stage, { colors, models = null }) {
     const g = new THREE.Group();
     const color = b.on ? colors[b.seat] ?? '#ffffff' : IDLE;
     const floors = b.level >= 2 ? [0, 1, 3] : [0, 3];
+    // With the models: the apartment building of level 2 (base building) or 3 (upgraded).
+    const m = models?.aptTower?.(b.level + 1, color, b.sq + 40);
+    if (m) {
+      if (!b.on) dim(m);
+      g.add(m);
+    }
     let y = 0;
-    for (const k of floors) {
-      const m = models?.aptLevel?.(k, color, b.sq + 40);
-      if (m) {
-        m.position.y = y;
-        y += models.aptY(k + 1) - models.aptY(k);
-        if (!b.on) dim(m);
-        g.add(m);
-        continue;
-      }
+    for (const k of m ? [] : floors) {
       // Without the models: a dark block with a band in the colour.
       const w = 0.62 - floors.indexOf(k) * 0.08;
       const body = new THREE.Mesh(new THREE.BoxGeometry(w, 0.25, w), new THREE.MeshStandardMaterial({ color: 0x17122a, roughness: 0.5, metalness: 0.3 }));

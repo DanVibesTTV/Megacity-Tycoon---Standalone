@@ -41,14 +41,6 @@ export const MODEL_CREDITS = [
     changes: `${CHANGED} Track piece repeated into a loop around the board.`,
   },
   {
-    use: 'Apartments',
-    title: 'Cyberpunk 2077 Inspired Building modular [PBR]',
-    source: 'https://sketchfab.com/3d-models/cyberpunk-2077-inspired-building-modular-pbr-998a737aef0f417cb328df08ecc83bd1',
-    author: 'abhayexe', authorUrl: 'https://sketchfab.com/abhayexe',
-    license: { name: 'Sketchfab Standard', url: 'https://sketchfab.com/licenses' },
-    changes: 'Split into floors stacked per apartment, scaled down, textures resized and compressed, tape lights recoloured in the player colours.',
-  },
-  {
     // Bought on Superhive (Daniel, 2026-12-13): Royalty Free License (use in commercial products
     // allowed; no resale, redistribution or repackaging of the kit itself).
     use: 'City skyline in the plaza',

@@ -10,8 +10,8 @@
 //   models.pawn(color)        → { body, main, accent, walking(on), tick(dt) }
 //   models.vehicle(type, color) → Object3D (food: truck, cyber: drone, transit: train) | null
 //   models.track(segments, y) → Object3D: the monorail, straight beam pieces and bent corner pieces on pillars
-//   models.aptLevel(k, color, seed) → Object3D for apartment k (0..3), with userData.height / tint(color);
-//                               seed (the square) picks the tower's colour scheme and module turns
+//   models.aptTower(n, color, seed) → Object3D: the apartment building of level n (1..4), with
+//                               userData.height / tint(color); seed (the square) picks its variant
 //   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
 //                               { cell, pieces: { role: [[{ geometry, material }], …] } }
 //   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
@@ -170,7 +170,7 @@ async function warmUp(stage, gltf, lib, lifeLib, quality = 'high') {
   try {
     add(lib.pawn(color)?.body);
     for (const t of ['food', 'cyber', 'transit']) add(lib.vehicle(t, color));
-    for (let k = 0; k < 4; k++) add(lib.aptLevel(k, color, k));
+    for (let n = 1; n <= 4; n++) add(lib.aptTower(n, color, n));
     add(lib.landmark('CityTower', color));
   } catch (err) { console.warn('[models] warm-up sample failed', err); }
   for (const parts of Object.values(lib.snapKit?.pieces ?? {})) for (const p of parts[0] ?? []) add(new THREE.Mesh(p.geometry, p.material));
@@ -608,32 +608,50 @@ function createLibrary(gltf) {
     return group;
   }
 
-  // ── apartments: base, two window floors, roof floor ──
-  // Every tower gets its own look, fixed by its square (seed): a random colour scheme for the
-  // walls (the owner's colour stays on the glowing tapes), and each module turned by a random
-  // multiple of 90° and, for the window floors, randomly mirrored, so no two towers match.
-  const aptParts = ['AptBase', 'AptMid', 'AptMid', 'AptTop'].map((n) => part(gltf.apartments, n));
-  const aptHeights = aptParts.map((p) => p?.userData.stack ?? 0.3);
+  // ── apartments: Daniel's buildings, one per level, sometimes topped with extra floors ──
+  // Level n (1–4) is building AptStage<n>. Every tower gets its own look, fixed by its square
+  // (seed): from level 2 on, about half the towers are instead the previous building with one to
+  // three floors (AptFloor1–3, picked at random) and the roof (AptRoof) stacked on it, about as tall.
+  // The owner's colour is on the PLAYER_GLOW parts; the rest keeps the colours Daniel gave it.
+  const aptSrc = (name) => part(gltf.apartments, name);
+  const aptH = (name) => aptSrc(name)?.userData.height ?? 0;
   const rand = (seed, k) => {
     let h = Math.imul((seed + 1) * 2654435761, 1) ^ Math.imul(k + 7, 40503);
     h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
-  function aptLevel(k, color, seed = 0) {
-    const src = aptParts[Math.min(k, 3)];
-    if (!src) return null;
-    const hue = rand(seed, 99) * Math.PI * 2; // the tower's colour scheme
-    const { obj, tint } = tinted(src, color, GLOW.apt, { hue });
-    obj.position.set(0, 0, 0);
-    const g = wrap(obj);
-    obj.rotation.y = Math.floor(rand(seed, k) * 4) * Math.PI / 2;
-    if ((k === 1 || k === 2) && rand(seed, k + 10) < 0.5) obj.scale.x = -1; // mirrored window floor
-    g.userData.tint = tint;
-    g.userData.height = aptHeights[Math.min(k, 3)];
+  // The parts of tower level n for this seed, bottom to top.
+  function aptPlan(n, seed = 0) {
+    n = Math.max(1, Math.min(4, n));
+    if (n === 1 || rand(seed, n) < 0.5) return [`AptStage${n}`];
+    const base = `AptStage${n - 1}`;
+    const floors = [];
+    let h = aptH(base) + aptH('AptRoof');
+    while (h + aptH('AptFloor1') / 2 < aptH(`AptStage${n}`) && floors.length < 3) {
+      floors.push(`AptFloor${1 + Math.floor(rand(seed, n * 10 + floors.length) * 3)}`);
+      h += aptH('AptFloor1');
+    }
+    if (!floors.length) floors.push('AptFloor1');
+    return [base, ...floors, 'AptRoof'];
+  }
+  // Tower level n (1–4) as one object standing on y = 0, door facing +Z. userData.height, tint(color).
+  function aptTower(n, color, seed = 0) {
+    const g = new THREE.Group();
+    const tints = [];
+    let y = 0;
+    for (const name of aptPlan(n, seed)) {
+      const src = aptSrc(name);
+      if (!src) return null;
+      const { obj, tint } = tinted(src, color, GLOW.apt);
+      obj.position.set(0, y, 0);
+      g.add(obj);
+      tints.push(tint);
+      y += aptH(name);
+    }
+    g.userData.height = y;
+    g.userData.tint = (c) => tints.forEach((t) => t(c));
     return g;
   }
-  // Height of apartment k's floor above the square.
-  const aptY = (k) => aptHeights.slice(0, k).reduce((a, b) => a + b, 0);
 
   // ── BuildSnap kit: each piece as its geometries (piece-local, board units) and materials ──
   const snapKit = { cell: 0.24, pieces: {} };
@@ -689,7 +707,7 @@ function createLibrary(gltf) {
   gltf.roads.scene.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (!dimmed.has(m)) { m.color.multiplyScalar(0.42); dimmed.add(m); } });
 
   return {
-    pawn, vehicle, track, aptLevel, aptY, snapKit, landmark, roadKit,
+    pawn, vehicle, track, aptTower, snapKit, landmark, roadKit,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;
