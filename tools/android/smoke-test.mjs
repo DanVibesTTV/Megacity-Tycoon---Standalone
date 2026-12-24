@@ -67,7 +67,10 @@ async function tap(p) {
   const got = await until('the tap to reach the page', () => js('window.__tap'), 20000);
   assert.ok(Math.hypot(got.x - p.x, got.y - p.y) < 4, `tapped ${JSON.stringify(p)}, the page got ${JSON.stringify(got)}`);
 }
-const centre = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+// Web views before Chrome 128 measure an element inside a zoomed one (--ui-scale) in its own, unzoomed pixels.
+const centre = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect();
+  let z = 1; if (!('currentCSSZoom' in e)) for (let p = e; p; p = p.parentElement) z *= Number(getComputedStyle(p).zoom) || 1;
+  return { x: (r.x + r.width / 2) * z, y: (r.y + r.height / 2) * z }; })()`);
 const cardOpen = () => js(`!document.querySelector('#square-card')?.hidden`);
 
 sh('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); // Android's own "Viewing full screen" bubble
@@ -81,6 +84,7 @@ await wait(1500);
 shot('1-menu');
 
 await tap(await centre('#menu .start'));
+await until('Start game to leave the menu', () => js(`document.querySelector('#menu').hidden`), 20000);
 // Slow on an emulator without a graphics card: say how far it is.
 const state = () => js(`JSON.stringify({ menu: !document.querySelector('#menu').hidden, loading: !document.querySelector('#loading').hidden,
   bar: document.querySelector('#loading i').style.width, models: performance.getEntriesByType('resource').filter((r) => r.name.endsWith('.glb')).map((r) => r.name.split('/').pop() + ' ' + Math.round(r.responseEnd)),
@@ -102,16 +106,16 @@ assert.deepEqual(files.sort(), ['aerotrain.glb', 'apartments.glb', 'cargo-truck.
 
 for (const [sq, name] of [[1, 'Scrap Kitchen'], [5, 'Black Market'], [22, null], [33, null]]) {
   await tap(await js(`megacity.screenOf(${sq})`));
-  assert.ok(await cardOpen(), `square ${sq} opens its card`);
+  await until(`square ${sq} opens its card`, cardOpen, 20000);
   if (name) assert.ok((await js(`document.querySelector('#square-card').innerText`)).includes(name), `the card is ${name}'s`);
   if (sq === 1) shot('3-square-card');
   await tap(await centre('#square-card .x'));
-  assert.ok(!(await cardOpen()), 'the ✕ closes the card');
+  await until('the ✕ closes the card', async () => !(await cardOpen()), 20000);
 }
 await tap(await js('megacity.screenOf(12)'));
-assert.ok(await cardOpen());
+await until('square 12 opens its card', cardOpen, 20000);
 sh('input', 'keyevent', 'KEYCODE_BACK');
-await until('back closes the card', async () => !(await cardOpen()), 5000);
+await until('back closes the card', async () => !(await cardOpen()), 20000);
 
 // The other way up.
 sh('settings', 'put', 'system', 'accelerometer_rotation', '0');
@@ -119,7 +123,7 @@ sh('settings', 'put', 'system', 'user_rotation', '1');
 await until('landscape', () => js('innerWidth > innerHeight'), 20000);
 await wait(2000);
 await tap(await js('megacity.screenOf(9)'));
-assert.ok(await cardOpen(), 'squares open lying down too');
+await until('squares open lying down too', cardOpen, 20000);
 shot('4-landscape');
 await tap(await centre('#square-card .x'));
 sh('settings', 'put', 'system', 'user_rotation', '0');
