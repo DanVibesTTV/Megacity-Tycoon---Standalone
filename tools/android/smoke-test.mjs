@@ -22,6 +22,7 @@ async function until(what, fn, ms = 60000) {
     await wait(500);
   }
   shot('failed');
+  console.log('on top:', sh('dumpsys', 'window').match(/mCurrentFocus=.*/)?.[0]);
   throw new Error(`Timed out: ${what}${err ? ` (${err.message})` : ''}`);
 }
 
@@ -60,12 +61,16 @@ async function tap(p) {
   const t = await js(`({ dpr: devicePixelRatio, w: innerWidth, h: innerHeight })`);
   const size = sh('dumpsys', 'window', 'displays').match(/cur=(\d+)x(\d+)/).slice(1).map(Number);
   const pad = [size[0] - t.w * t.dpr, size[1] - t.h * t.dpr].map((d) => Math.max(0, d)); // cut-out: left or top
+  await js(`addEventListener('pointerdown', (e) => { window.__tap = { x: e.clientX, y: e.clientY }; }, { capture: true, once: true }), window.__tap = null`);
   sh('input', 'tap', String(Math.round(p.x * t.dpr + pad[0])), String(Math.round(p.y * t.dpr + pad[1])));
   await wait(700);
+  const got = await until('the tap to reach the page', () => js('window.__tap'), 20000);
+  assert.ok(Math.hypot(got.x - p.x, got.y - p.y) < 4, `tapped ${JSON.stringify(p)}, the page got ${JSON.stringify(got)}`);
 }
 const centre = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
 const cardOpen = () => js(`!document.querySelector('#square-card')?.hidden`);
 
+sh('settings', 'put', 'secure', 'immersive_mode_confirmations', 'confirmed'); // Android's own "Viewing full screen" bubble
 sh('am', 'force-stop', APP);
 sh('am', 'start', '-W', '-n', `${APP}/.MainActivity`);
 await connect();

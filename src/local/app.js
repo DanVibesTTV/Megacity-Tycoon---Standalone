@@ -822,7 +822,6 @@ function toMenu() {
   online.forget();
   document.body.classList.remove('playing');
   music.play('menu');
-prefetchModels(); // reads the model files while the menu is up, so a match starts sooner
   $('#game').hidden = true;
   $('#winner').hidden = true;
   $('#menu').hidden = false;
@@ -1221,6 +1220,7 @@ wireMenu();
 wirePanel();
 renderMenu();
 music.play('menu');
+prefetchModels(); // reads the model files while the menu is up, so a match starts sooner
 // Debug/testing handle (e.g. automated browser checks). Not used by the game itself.
 window.megacity = {
   get match() { return current?.match ?? null; },
