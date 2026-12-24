@@ -1,3 +1,5 @@
+import { android } from './platform.js';
+
 // "Send feedback" for test players: opens the feedback Google Form in the player's own browser.
 //
 // The one place the form link lives. To swap forms, paste the new link here (the "Send form" link,
@@ -26,6 +28,7 @@ export async function openFeedback() {
     const version = await desktop.version?.().catch(() => '') ?? '';
     return desktop.openExternal(feedbackUrl(version));
   }
+  if (android) return android.openExternal(feedbackUrl(`${android.version()} (Android)`)), true;
   window.open(feedbackUrl('browser'), '_blank', 'noopener');
   return true;
 }

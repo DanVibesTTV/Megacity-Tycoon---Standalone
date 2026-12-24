@@ -56,6 +56,13 @@ export class Music {
     for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, unlock, { passive: true });
   }
 
+  // The app is in the background (mobile): pause, and carry on where it stopped.
+  set suspended(on) {
+    this._suspended = !!on;
+    if (on) this.audio?.pause();
+    else if (this.audio?.src) this.#playEl(this.audio);
+  }
+
   get muted() { return this._muted; }
   set muted(v) { this._muted = !!v; this.#apply(); }
 
@@ -131,6 +138,7 @@ export class Music {
   }
 
   #playEl(a) {
+    if (this._suspended) return; // starts when the app is back
     a.play().catch((err) => { if (err?.name === 'NotAllowedError') this.blocked = true; });
   }
 

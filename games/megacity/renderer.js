@@ -379,7 +379,8 @@ function drawPanel(cv, state, rules, active) {
 // models (standalone, optional): 3D model factories from src/local/models.js — pawn(color),
 // aptTower(n, color, square). Without them the built-in shapes are used. skyline (standalone):
 // false skips the plaza's box towers (src/local/city-skyline.js builds them from the BuildSnap kit).
-export function createRenderer(stage, { seats, networks = true, models = null, skyline: ownSkyline = true }) {
+// closableCards (standalone, mobile version): info cards get an ✕.
+export function createRenderer(stage, { seats, networks = true, models = null, skyline: ownSkyline = true, closableCards = false }) {
   const colors = seats.map((s) => s.color);
   const root = new THREE.Group();
   const drones = [];
@@ -541,7 +542,7 @@ export function createRenderer(stage, { seats, networks = true, models = null, s
   }
 
   let lastGame = null;
-  const cards = createCards(stage, { colors, names: seats.map((s) => s.name) });
+  const cards = createCards(stage, { colors, names: seats.map((s) => s.name), closable: closableCards });
   function activeInfo() {
     const st = lastGame?.state;
     if (active == null || !st || st.players[active]?.out || st.phase === 'over') return null;
@@ -1011,6 +1012,8 @@ export function createRenderer(stage, { seats, networks = true, models = null, s
     },
 
     clearDecision: clearDecor,
+
+    cardHtml: cards.html, // standalone: the stat card of a property (src/local/square-card.js)
 
     dispose() {
       cards.dispose();

@@ -99,3 +99,9 @@ body.present.clean #caption { display: none; }
   .panel.left { display: none; }
   .panel.right { max-height: 34vh; border-left: none; border-top: 1px solid var(--line); }
 }
+
+/* standalone, mobile version (touch=1): the page-by-page view with finger-sized buttons */
+body.touch #caption { bottom: 10px; padding: 12px 14px 10px; max-height: 46vh; overflow: auto; }
+body.touch .cap-nav { opacity: 1; justify-content: stretch; }
+body.touch .cap-nav button { flex: 1; min-height: 42px; }
+@media (orientation: landscape) { body.touch #caption { left: auto; right: 10px; transform: none; width: 42%; max-height: calc(100% - 20px); } }

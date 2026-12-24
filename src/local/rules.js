@@ -6,6 +6,8 @@
 //   closeRules(), toggleRules(opts), rulesOpen()
 //   whenRulesClosed()                resolves at once, or when the rules close (the game waits on it)
 
+import { isMobile } from '../platform.js';
+
 let box = null;
 let waiters = [];
 let scaleObserver = null;
@@ -20,6 +22,7 @@ export function openRules({ modeId = '', chapter = '' } = {}) {
   url.searchParams.set('game', 'megacity');
   url.searchParams.set('embed', '1');
   if (modeId) url.searchParams.set('mode', modeId);
+  if (isMobile) { url.searchParams.set('touch', '1'); url.searchParams.set('present', '1'); } // page by page
   if (chapter) url.searchParams.set('chapter', chapter);
 
   box = document.createElement('div');
