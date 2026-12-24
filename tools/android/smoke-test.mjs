@@ -76,7 +76,18 @@ await wait(1500);
 shot('1-menu');
 
 await tap(await centre('#menu .start'));
-await until('the first turn', () => js('megacity.waiting'), 300000);
+// Slow on an emulator without a graphics card: say how far it is.
+const state = () => js(`JSON.stringify({ menu: !document.querySelector('#menu').hidden, loading: !document.querySelector('#loading').hidden,
+  bar: document.querySelector('#loading i').style.width, models: performance.getEntriesByType('resource').filter((r) => r.name.endsWith('.glb')).map((r) => r.name.split('/').pop() + ' ' + Math.round(r.responseEnd)),
+  hidden: document.hidden, frame: megacity.stage?.renderer.info.render.frame, gpu: (() => { const gl = megacity.stage?.renderer.getContext(); const e = gl?.getExtension('WEBGL_debug_renderer_info'); return e && gl.getParameter(e.UNMASKED_RENDERER_WEBGL); })(),
+  turn: document.querySelector('#decision')?.innerText.slice(0, 60) })`);
+const began = Date.now();
+let said = 0;
+await until('the first turn', async () => {
+  if (Date.now() - said > 15000) { said = Date.now(); console.log(`${Math.round((said - began) / 1000)} s:`, await state()); }
+  return js('megacity.waiting');
+}, 240000);
+console.log(`first turn after ${Math.round((Date.now() - began) / 1000)} s`);
 await wait(1500);
 shot('2-board');
 // Models, not the built-in shapes, and nothing of the plaza city.
