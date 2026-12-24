@@ -1,0 +1,59 @@
+// The Android app: a full-screen web view (MainActivity.java) around the same game files as the
+// desktop app, copied into the APK's assets below. No libraries. See docs/android.md.
+plugins { id 'com.android.application' }
+
+def repo = rootDir.parentFile
+
+// Online games need the same version on every device, so the app carries the PC release's number:
+// -PgameVersion=0.1.36, or else the newest v* tag, or else package.json.
+def gameVersion = (findProperty('gameVersion') ?: {
+    def p = ['git', 'describe', '--tags', '--abbrev=0', '--match', 'v*'].execute(null, repo)
+    def tag = p.text.trim()
+    p.waitFor() == 0 && tag ? tag : new groovy.json.JsonSlurper().parse(new File(repo, 'package.json')).version
+}()).toString().replaceFirst(/^v\.?/, '')
+def nums = (gameVersion.replaceFirst(/-.*/, '').tokenize('.')*.toInteger() + [0, 0, 0]).take(3)
+
+android {
+    namespace 'com.danvibesttv.megacitytycoon'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.danvibesttv.megacitytycoon'
+        minSdk 26        // Android 8: the web view is updated through the Play Store from there on
+        targetSdk 35
+        versionName gameVersion
+        versionCode nums[0] * 1000000 + nums[1] * 1000 + nums[2]
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // Signing for players: a keystore from outside the repository (it is public). Android only
+    // installs an update over the game if it is signed with the same key.
+    def keystore = System.getenv('MEGACITY_KEYSTORE')
+    signingConfigs {
+        if (keystore) release {
+            storeFile file(keystore)
+            storePassword System.getenv('MEGACITY_KEYSTORE_PASSWORD')
+            keyAlias 'megacity'
+            keyPassword System.getenv('MEGACITY_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release { if (keystore) signingConfig signingConfigs.release }
+    }
+    buildFeatures { buildConfig = true }
+    sourceSets.main.assets.srcDirs = [layout.buildDirectory.dir('game')]
+}
+
+// What the game needs at run time, without what the mobile version never loads: the plaza city's
+// models (CITY_FILES and LIFE_FILES in src/local/models.js) and the billboards' emotes.
+def copyGame = tasks.register('copyGame', Sync) {
+    from(repo) {
+        include 'index.html', 'core/**', 'games/**', 'renderer/**', 'src/**', 'showcase/**', 'vendor/**', 'assets/**'
+        exclude 'assets/emotes/**', '**/*.md'
+        exclude 'assets/models/buildsnap.glb', 'assets/models/city*.glb', 'assets/models/roads.glb'
+        exclude 'assets/models/veh-*.glb', 'assets/models/set-*.glb', 'assets/models/prop-*.glb'
+    }
+    into layout.buildDirectory.dir('game')
+}
+tasks.named('preBuild') { dependsOn copyGame }

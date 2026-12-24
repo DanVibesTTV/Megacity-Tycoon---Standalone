@@ -34,13 +34,19 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeInPlace } from './merge-parts.js';
 import { simplified, lodReady, LOD_LEVELS } from './lod.js';
+import { isMobile } from '../platform.js';
 
-const FILES = {
+// What stands on the board and its networks.
+const BOARD_FILES = {
   pawn: 'pawn-bot.glb',
   truck: 'cargo-truck.glb',
   drone: 'drone.glb',
   aerotrain: 'aerotrain.glb',
   apartments: 'apartments.glb',
+};
+// The plaza city. The mobile version has none, and its app leaves these files out
+// (android/app/build.gradle).
+const CITY_FILES = {
   snap: 'buildsnap.glb',
   city: 'city.glb',
   mega: 'city-mega.glb',
@@ -50,6 +56,7 @@ const FILES = {
   hk: 'city-hk.glb',
   pump: 'city-pump.glb',
 };
+const FILES = isMobile ? BOARD_FILES : { ...BOARD_FILES, ...CITY_FILES };
 // Street life (traffic, set pieces, street furniture): loaded with the match (models.life()).
 // (Nothing smaller than a car: people, bikes, crates, bins, benches and rooftop clutter were
 // dropped, too small to see at the board's zoom. The cars are low-poly, ~70 triangles.)
@@ -88,8 +95,8 @@ export const modelProgress = () => ({ ...progress });
 export function prefetchModels() {
   if (fetched) return fetched;
   const sets = Object.fromEntries(LIFE_SETS.map((f) => [f, f]));
-  progress.total = Object.keys(FILES).length + Object.keys(LIFE_FILES).length + LIFE_SETS.length;
-  fetched = { main: loadAll(FILES), life: Promise.all([loadAll(LIFE_FILES), loadAll(sets)]) };
+  progress.total = Object.keys(FILES).length + (isMobile ? 0 : Object.keys(LIFE_FILES).length + LIFE_SETS.length);
+  fetched = { main: loadAll(FILES), life: isMobile ? Promise.resolve(null) : Promise.all([loadAll(LIFE_FILES), loadAll(sets)]) };
   fetched.main.catch(() => {}); // reported by loadModels / life()
   fetched.life.catch(() => {});
   return fetched;
@@ -142,7 +149,7 @@ async function load(stage) {
   useEnv(stage, gltf);
   const lib = createLibrary(gltf);
   let life = null;
-  lib.life = () => (life ??= lifeFiles
+  lib.life = () => (isMobile ? Promise.resolve(null) : life ??= lifeFiles
     .then(([g, sets]) => {
       useEnv(stage, { ...g, ...sets });
       for (const set of Object.values(sets)) for (const part of set.scene.children) g[part.name] = { scene: part, animations: [] };
@@ -654,8 +661,8 @@ function createLibrary(gltf) {
   }
 
   // ── BuildSnap kit: each piece as its geometries (piece-local, board units) and materials ──
-  const snapKit = { cell: 0.24, pieces: {} };
-  for (const piece of gltf.snap.scene.children) {
+  const snapKit = gltf.snap ? { cell: 0.24, pieces: {} } : null; // null: no plaza city (mobile version)
+  for (const piece of gltf.snap?.scene.children ?? []) {
     const { role, cell } = piece.userData;
     if (!role) continue;
     snapKit.cell = cell ?? snapKit.cell;
@@ -679,7 +686,7 @@ function createLibrary(gltf) {
 
   // ── Futuristic City landmarks (plaza) ──
   const landmarks = {};
-  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump]) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
+  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump].filter(Boolean)) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
   // Their daylight concrete is near white: darker for the night-time plaza (lit parts stay bright).
   // The Futuristic City sets are lit for day; the dystopian and cyberpunk blocks are already dark.
   // The Hong Kong blocks' worn concrete goes darker still, so their glowing windows and signs carry them.
@@ -702,9 +709,9 @@ function createLibrary(gltf) {
 
   // ── road kit: street tiles for the plaza (see city-skyline.js for how they are laid) ──
   const roadKit = {};
-  for (const n of gltf.roads.scene.children) if (n.userData.kind) { n.position.set(0, 0, 0); roadKit[n.userData.kind] = n; }
+  for (const n of gltf.roads?.scene.children ?? []) if (n.userData.kind) { n.position.set(0, 0, 0); roadKit[n.userData.kind] = n; }
   // Daylight asphalt and pavements, toned down for the night-time plaza like the buildings.
-  gltf.roads.scene.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (!dimmed.has(m)) { m.color.multiplyScalar(0.42); dimmed.add(m); } });
+  gltf.roads?.scene.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (!dimmed.has(m)) { m.color.multiplyScalar(0.42); dimmed.add(m); } });
 
   return {
     pawn, vehicle, track, aptTower, snapKit, landmark, roadKit,

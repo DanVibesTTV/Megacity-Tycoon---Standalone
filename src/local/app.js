@@ -19,7 +19,7 @@ import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS } from './match.js';
 import { SaveSlots, ago } from './saves.js';
 import { Sfx } from '../../renderer/audio.js';
 import { Music } from './music.js';
-import { openRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
+import { openRules, closeRules, toggleRules, rulesOpen, whenRulesClosed } from './rules.js';
 import { createBoardFx } from './board-fx.js';
 import { createBoardNetworks } from './board-networks.js';
 import { createCommercialView } from './commercial-view.js';
@@ -32,13 +32,16 @@ import { openCredits } from './credits.js';
 import { history, openHistory } from './history-view.js';
 import { simulateRest, hideSimulation } from './simulate-view.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
-import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp, onStageFrame } from '../settings/settings.js';
+import { mountSettings, attachStage, openSettings, getSettings, onSettingsChange, isDesktopApp, onStageFrame, closeSettings, settingsOpen } from '../settings/settings.js';
 import { BENCH, benchmarkMatch, frameStats, makeResult, anonymousSystem, settled } from '../bench/benchmark.js';
 import { setBenchmarkRunner, recordResult } from '../bench/bench-tab.js';
 import { createOnlineScreens } from '../net/online-view.js';
 import { streamerMatchStarted, streamerMatchEnded, streamerMatchLeft, streamerFollow, streamerQuiet } from '../streamer/streamer-mode.js';
 import { manifest } from './match.js';
 import { createBotLog } from '../bots/bot-log.js';
+import { isMobile, android } from '../platform.js';
+import { createSquareCard } from './square-card.js';
+import { rulebook } from '../../games/megacity/rules.js';
 import { PERSONAS, LEVELS, RANDOM_PERSONA, DEFAULT_LEVEL, personaById, resolveBots, isAutoName } from '../bots/personas.js';
 
 const BOARD_TOP = 0.402; // height of the board's top face in the renderer (THICK + BEVEL + 0.002)
@@ -114,7 +117,7 @@ function renderMenu() {
           ${isDesktopApp() ? '<button class="quit" title="Quit to desktop">Quit game</button>' : ''}
           <button class="start primary">Start game</button>
         </div>
-        <p class="note">Players take turns at this screen. Click the board or the buttons on the right to play.<button class="credits-btn" title="Who made the 3D models and other parts of the game">Credits</button></p>
+        <p class="note">${isMobile ? 'Players take turns on this device. Tap a square to see its card; play with the buttons on the card or in the panel.' : 'Players take turns at this screen. Click the board or the buttons on the right to play.'}<button class="credits-btn" title="Who made the 3D models and other parts of the game">Credits</button></p>
       </section>
       <section class="online-entry"><h2>Online with friends</h2>
         <div class="row-actions">
@@ -122,7 +125,7 @@ function renderMenu() {
           <button class="join-online">Join with a code</button>
           <span class="grow"></span>
         </div>
-        <p class="note">One PC hosts and runs the game; friends join with a 6-digit code.</p>
+        <p class="note">One ${isMobile ? 'device' : 'PC'} hosts and runs the game; friends join with a 6-digit code.</p>
       </section>
     </div>`;
 }
@@ -306,15 +309,17 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   const models = await loadModels(st);
   const lifeLib = models?.snapKit ? await models.life?.() : null;
   if (token !== runToken) return stopLoading();
-  models?.setAmbient(getSettings().boardFx, st);
-  const view = createRenderer(st, { seats, networks: false, models, skyline: !models?.snapKit });
+  models?.setAmbient(ambientOn(), st);
+  // Mobile version: nothing is built in the plaza (no snapKit, see models.js), and info cards can be closed.
+  const view = createRenderer(st, { seats, networks: false, models, skyline: !isMobile && !models?.snapKit, closableCards: isMobile });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
   await models?.warmUp?.(lifeLib, getSettings().graphicsQuality);
   stopLoading();
   if (token !== runToken) return;
   // watch: the player chose to watch the bots play the rest out instead of simulating it.
-  current = { match, view, fx, nets: null, com: null, sky: null, models, turnSeat: null, watch: false, net, client, bench };
+  current = { match, view, fx, nets: null, com: null, sky: null, card: null, models, turnSeat: null, watch: false, net, client, bench };
+  if (isMobile) current.card = squareCardFor(view);
   // Debug mode: the bots' decision log. Only where the bots run (not on a joined player's PC).
   botLog.follow(client ? null : match);
   $('#btn-save').hidden = !!(net || client || bench);   // online games aren't saved
@@ -358,6 +363,21 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   if (bench) benchLoop(token);
   else if (client) clientLoop(token);
   else loop(token);
+}
+
+// Pawns breathing and drones hovering while nothing else moves: decoration, so not on mobile.
+const ambientOn = () => getSettings().boardFx && !isMobile;
+
+// Mobile version: tapping a square opens its stat card, with buttons for what can be done with it now.
+function squareCardFor(view) {
+  const live = () => current && picker && !presenting;
+  return createSquareCard({
+    stageEl: $('#stage'),
+    html: (sq) => view.cardHtml(sq, current.match.game),
+    corner: (sq) => rulebook({ ...current.match.game.rules, touch: true }).square(sq),
+    actions: (sq) => (live() ? current.match.optionsForSquare(sq, picker.decision).map((o) => ({ index: o.index, label: current.match.text(o.label) })) : []),
+    onAction: (index) => pick(index),
+  });
 }
 
 // ── Benchmark (Settings → Graphics) ──
@@ -779,6 +799,7 @@ function quitView() {
   closePopup();
   hideSimulation();
   if (picker) picker = null;
+  current?.card?.dispose();
   try { current?.fx.dispose(); } catch (err) { console.warn(err); }
   try { current?.nets?.dispose(); } catch (err) { console.warn(err); }
   try { current?.com?.dispose(); } catch (err) { console.warn(err); }
@@ -850,6 +871,8 @@ function renderPlayers() {
 
 function renderDecision(d, { busy = false } = {}) {
   const box = $('#decision');
+  // After the caller has set (or cleared) the picker for this decision.
+  if (current?.card) queueMicrotask(() => current?.card?.refresh());
   if (!current || !d) { box.innerHTML = ''; return; }
   const { match } = current;
   const who = match.controllerOf(d);
@@ -869,7 +892,10 @@ function renderDecision(d, { busy = false } = {}) {
     if (d.kind === 'roll') hint = 'Click Roll or press Space.';
     else if (d.kind === 'build') hint = squares.size ? 'Click one of your squares to build on it or sell it, or pick an action.' : 'Pick an action, or End turn.';
     else if (squares.size) hint = 'Click a highlighted square on the board, or a button.';
-    if (d.kind === 'tradeAnswer') hint = `${p?.name ?? 'Player'}, take the mouse: accept or decline the offer.`;
+    if (d.kind === 'tradeAnswer') hint = `${p?.name ?? 'Player'}, ${isMobile ? 'your turn to answer' : 'take the mouse'}: accept or decline the offer.`;
+    else if (isMobile && d.kind === 'roll') hint = '';
+    else if (isMobile && d.kind === 'build') hint = squares.size ? 'Tap one of your squares, or pick an action.' : 'Pick an action, or End turn.';
+    else if (isMobile && squares.size) hint = 'Tap a highlighted square, or a button.';
   } else if (who === 'human' && !busy) hint = `Waiting for ${p?.name ?? 'a player'}…`;
   else if (who === 'bot') hint = `${p?.name ?? 'A bot'} is thinking…`;
   else if (who === 'city') hint = 'The city decides…';
@@ -1027,7 +1053,7 @@ function wireBoardMouse() {
   const tip = $('#tip');
   let down = null;
   el.addEventListener('pointermove', (e) => {
-    if (!current) return;
+    if (!current || isMobile) return; // no hovering with a finger: the stat card shows it all
     const sq = squareAt(e.clientX, e.clientY);
     const clickable = picker && !presenting && sq !== -1 && current.match.optionsForSquare(sq, picker.decision).length > 0;
     const badge = picker && !presenting && stage.pickTap(e.clientX, e.clientY, 0) !== -1;
@@ -1044,6 +1070,7 @@ function wireBoardMouse() {
     if (!down || e.button !== 0) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
+    if (isMobile) { if (moved <= 14) tapBoard(e.clientX, e.clientY); return; }
     if (moved > 8 || !current || !picker || presenting) return;
     closePopup();
     // Number badges the renderer put over choosable things come first, then the square itself.
@@ -1057,6 +1084,23 @@ function wireBoardMouse() {
     if (opts.length === 1 && picker.decision.kind !== 'build') pick(opts[0].index);
     else if (opts.length) openPopup(e.clientX, e.clientY, sq, opts);
   });
+}
+
+// Mobile version: a tap opens the square's stat card, also while others play; what can be done with
+// the square is a button on the card, so a stray tap never buys or sells anything. A number badge
+// floating over a square counts as that square; one that has none (a district permit) is picked.
+function tapBoard(x, y) {
+  if (!current?.card) return;
+  let sq = -1;
+  const badge = picker && !presenting ? stage.pickTap(x, y, 0) : -1;
+  if (badge !== -1) {
+    const d = picker.decision;
+    sq = [...current.match.clickableSquares(d)].find((i) => current.match.optionsForSquare(i, d).some((o) => o.index === badge)) ?? -1;
+    if (sq === -1) { pick(badge); return; }
+  }
+  if (sq === -1) sq = squareAt(x, y);
+  if (sq === -1 || sq === current.card.sq) current.card.close();
+  else current.card.open(sq);
 }
 
 function openPopup(x, y, sq, opts) {
@@ -1096,6 +1140,28 @@ function autosaveNow() {
 window.addEventListener('megacity:before-reload', autosaveNow);
 window.addEventListener('megacity:before-quit', autosaveNow);
 window.addEventListener('beforeunload', autosaveNow);
+if (isMobile) {
+  // Leaving the app (home button, another app, screen off) may be the last the game hears: Android
+  // can end it without another word. Save now, and go quiet until it is back.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) autosaveNow();
+    music.suspended = document.hidden;
+  });
+}
+// Android's back button: closes whatever is on top, then leaves the game for the menu. Returns
+// false when there is nothing left to close, and the app goes to the background (MainActivity.java).
+window.megacityBack = () => {
+  const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  if (rulesOpen()) closeRules();
+  else if (settingsOpen()) closeSettings();
+  else if (document.querySelector('#credits:not([hidden]), #history:not([hidden])')) esc();
+  else if (!$('#popup').hidden) closePopup();
+  else if (current?.card && current.card.sq !== -1) current.card.close();
+  else if (current) $('#btn-menu').click();
+  else if ($('#menu .online')) $('#menu .online [class*="back"], #menu .online [class*="leave"]')?.click();
+  else return false;
+  return true;
+};
 
 // Desktop app only (a browser tab can't close itself, so the button isn't shown there).
 function quitGame() {
@@ -1122,7 +1188,7 @@ onSettingsChange((st) => {
   current?.nets?.setVehicles(st.settings.networkTraffic);
   current?.sky?.setAnimated(st.settings.boardFx);
   current?.life?.setAnimated(st.settings.boardFx);
-  current?.models?.setAmbient(st.settings.boardFx);
+  current?.models?.setAmbient(ambientOn());
   current?.nets?.setSpeed(st.settings.trafficSpeed);
   current?.life?.setSpeed(st.settings.trafficSpeed);
   lod?.setQuality(st.settings.graphicsQuality);
@@ -1134,7 +1200,7 @@ window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
 
 // Online play: the lobby screens live on the menu; the game screen takes over at the start.
 // Players must run the same version as the host (their copy reads the host's game state).
-const gameVersion = String((await window.megacityDesktop?.version?.().catch(() => null)) ?? manifest.version);
+const gameVersion = String(android?.version() ?? (await window.megacityDesktop?.version?.().catch(() => null)) ?? manifest.version);
 const online = createOnlineScreens({
   el: $('#menu'),
   version: gameVersion,

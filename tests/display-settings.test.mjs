@@ -88,3 +88,14 @@ test('traffic speed: default 1, snapped to quarter steps and clamped', () => {
   assert.equal(sanitizeSettings({ trafficSpeed: 0 }).trafficSpeed, 0.25);
   assert.equal(sanitizeSettings({ trafficSpeed: 'fast' }).trafficSpeed, 1);
 });
+
+test('mobile version: lighter defaults, and menus sized for the screen\'s short side', async () => {
+  const { MOBILE_DEFAULTS, touchUiScaleFor } = await import('../src/settings/display.js');
+  assert.equal(sanitizeSettings(null, MOBILE_DEFAULTS).fpsCap, 30);
+  assert.equal(sanitizeSettings({ fpsCap: 60 }, MOBILE_DEFAULTS).fpsCap, 60);
+  assert.equal(sanitizeSettings({ fpsCap: 7 }, MOBILE_DEFAULTS).graphicsQuality, 'medium');
+  assert.equal(touchUiScaleFor('auto', 390, 844), 1);
+  assert.ok(touchUiScaleFor('auto', 844, 390) < 1);
+  assert.equal(touchUiScaleFor('auto', 1200, 1920), 1.5);
+  assert.equal(touchUiScaleFor(1.25, 390, 844), 1.25);
+});

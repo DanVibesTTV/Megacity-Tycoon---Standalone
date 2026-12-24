@@ -73,6 +73,13 @@ The installer is not code-signed yet, so Windows SmartScreen shows "Windows prot
 first run (**More info → Run anyway**). Packaging lives only in `electron-builder.yml` and `build/`;
 a Steam release would ship the `dist:steam` folder (`dist:dir` with the in-game updater off), since Steam installs, updates and uninstalls by itself.
 
+### Android app
+
+A mobile version for phones and tablets: the board, networks, apartments and commercial buildings
+without the plaza city, and a tap on any square opens its stat card. Try it on a PC with
+`npm run serve` and http://127.0.0.1:8765/?mobile=1. Building, signing and what differs:
+[docs/android.md](docs/android.md).
+
 ### Updates
 
 **Settings → Updates → Check for updates** (desktop app) looks for a newer release on this
