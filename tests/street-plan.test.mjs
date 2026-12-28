@@ -23,7 +23,8 @@ const inRoll = (p) => [-1, 1].some((side) => {
 test('the street plan fits the board, and the game has it as it is', () => {
   const plan = JSON.parse(fs.readFileSync(DEFAULT, 'utf8'));
   assert.deepEqual(checkStreetPlan(plan), { problems: [], notes: [] });
-  assert.equal(fs.readFileSync(MAP_FILE, 'utf8'), mapModule(plan), 'run: npm run streets:check -- --write');
+  // (a checkout on Windows may have CRLF line ends)
+  assert.equal(fs.readFileSync(MAP_FILE, 'utf8').replaceAll('\r\n', '\n'), mapModule(plan), 'run: npm run streets:check -- --write');
 });
 
 test('streetlights stand at the street edge, arms over the street, off the ramps and the dice', () => {
