@@ -345,9 +345,9 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   // Commercial buildings in the inner ring (rule "commercial").
   current.com = createCommercialView(st, { colors: seats.map((p) => p.color), models });
   current.com.sync(match.game);
-  // The plaza skyline from the BuildSnap kit, growing with the city (models only).
+  // The plaza city, growing with the city (models only).
   if (models?.snapKit) {
-    current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, roadKit: models.roadKit, colors: seats.map((p) => p.color) });
+    current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, streets: models.streets, megastructure: models.megastructure, colors: seats.map((p) => p.color) });
     current.sky.setAnimated(getSettings().boardFx);
     current.sky.sync(match.game);
     // Street life (traffic, set pieces, street furniture): loaded and pre-cached with the rest above.

@@ -1,4 +1,4 @@
-// Street traffic for the plaza city: cars that drive the street network (skyline-plan.js ROADS)
+// Street traffic for the plaza city: cars that drive the street network (street-net.js)
 // on the right-hand lane and never run into each other. No three.js here (testable under node,
 // reusable by another engine); src/local/city-life.js puts models on the positions.
 //
@@ -11,61 +11,25 @@
 //
 //   const t = createTraffic({ count: 6, seed: 1 });
 //   t.step(dt);                  // seconds
-//   t.cars → [{ id, x, z, heading }]   heading: radians about Y, 0 = facing +Z
+//   t.cars → [{ id, x, y, z, heading, pitch, hidden }]   y above the board's top face; heading: radians
+//            about Y, 0 = facing +Z; pitch: radians, nose up; hidden: inside the megastructure's tunnel
 //   t.add() → a new car (on a free lane) or null;  t.remove() → the last car, taken away
 
-import { ROADS, ROAD_W } from './skyline-plan.js';
+import { roadGraph, CAR_LEN } from './street-net.js';
 
-export const CAR_LEN = 0.14;            // board units, the longest car (models are fitted to it)
-export const LANE = 0.06;              // lane centre from the road's centre line
+export { roadGraph, CAR_LEN };
 export const GAP = CAR_LEN + 0.035;     // centre to centre, nose to tail plus a little
-const JR = ROAD_W / 2;                  // a junction is the square where roads cross
-const STOP = JR + CAR_LEN / 2;          // where a lane begins and ends, from the junction centre
+const TUNNEL_LEN = 1.6;                 // from portal to portal, out of sight
 const ACCEL = 0.6;                      // units/s²
 const TURN_SPEED = 0.55;                // share of top speed inside a junction
 
-// The street network as directed lanes between junctions (right-hand traffic).
-export function roadGraph(roads = ROADS) {
-  const key = (x, z) => `${x.toFixed(3)},${z.toFixed(3)}`;
-  const nodes = [];
-  const byKey = new Map();
-  const node = (x, z) => {
-    const k = key(x, z);
-    if (!byKey.has(k)) { byKey.set(k, nodes.length); nodes.push({ x, z, out: [], in: [] }); }
-    return byKey.get(k);
-  };
-  for (const [x1, z1, x2, z2] of roads) { node(x1, z1); node(x2, z2); }
-  const lanes = [];
-  const edge = (a, b) => {
-    const A = nodes[a], B = nodes[b];
-    const L = Math.hypot(B.x - A.x, B.z - A.z);
-    const dx = (B.x - A.x) / L, dz = (B.z - A.z) / L;
-    const rx = -dz, rz = dx; // the driver's right
-    const lane = {
-      id: lanes.length, from: a, to: b, dx, dz,
-      x0: A.x + dx * STOP + rx * LANE, z0: A.z + dz * STOP + rz * LANE,
-      len: Math.max(0, L - 2 * STOP),
-    };
-    lanes.push(lane);
-    A.out.push(lane.id);
-    B.in.push(lane.id);
-  };
-  for (const [x1, z1, x2, z2] of roads) {
-    const alongX = Math.abs(z2 - z1) < 1e-6;
-    const lo = alongX ? Math.min(x1, x2) : Math.min(z1, z2), hi = alongX ? Math.max(x1, x2) : Math.max(z1, z2);
-    const on = nodes.map((n, i) => [n, i]).filter(([n]) => (alongX ? Math.abs(n.z - z1) < 1e-6 && n.x >= lo - 1e-6 && n.x <= hi + 1e-6
-      : Math.abs(n.x - x1) < 1e-6 && n.z >= lo - 1e-6 && n.z <= hi + 1e-6)).sort(([a], [b]) => (alongX ? a.x - b.x : a.z - b.z));
-    for (let i = 0; i + 1 < on.length; i++) { edge(on[i][1], on[i + 1][1]); edge(on[i + 1][1], on[i][1]); }
-  }
-  return { nodes, lanes };
-}
-
-// The path through a junction from lane a's end to lane b's start: a cubic Bézier.
+// The way through a junction from lane a's end to lane b's start: a cubic Bézier.
 function junctionPath(a, b) {
-  const p0 = [a.x0 + a.dx * a.len, a.z0 + a.dz * a.len];
-  const p3 = [b.x0, b.z0];
-  const k = STOP * (a.dx * b.dx + a.dz * b.dz < -0.5 ? 1.4 : 0.75); // U-turns swing wider
-  const p1 = [p0[0] + a.dx * k, p0[1] + a.dz * k], p2 = [p3[0] - b.dx * k, p3[1] - b.dz * k];
+  const A = a.on(a.len), B = b.on(0);
+  const p0 = [A.x, A.z], p3 = [B.x, B.z];
+  // handles by the distance between the lanes; U-turns swing wider
+  const k = Math.max(CAR_LEN / 2, Math.hypot(B.x - A.x, B.z - A.z) * (A.dx * B.dx + A.dz * B.dz < -0.5 ? 1.2 : 0.4));
+  const p1 = [p0[0] + A.dx * k, p0[1] + A.dz * k], p2 = [p3[0] - B.dx * k, p3[1] - B.dz * k];
   const at = (t) => {
     const u = 1 - t;
     const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
@@ -84,7 +48,7 @@ function junctionPath(a, b) {
     let i = 1;
     while (i < N && table[i] < s) i++;
     const t = (i - 1 + Math.min(1, Math.max(0, (s - table[i - 1]) / ((table[i] - table[i - 1]) || 1)))) / N;
-    return at(t);
+    return { ...at(t), y: A.y + (B.y - A.y) * t };
   };
   return { len, pos };
 }
@@ -106,7 +70,7 @@ export function createTraffic({ count = 4, seed = 1, speed = 0.42, graph = roadG
   const paths = new Map(); // "a>b" → junction path
   const pathOf = (a, b) => {
     const k = `${a}>${b}`;
-    if (!paths.has(k)) paths.set(k, junctionPath(lanes[a], lanes[b]));
+    if (!paths.has(k)) paths.set(k, nodes[lanes[a].to].tunnel ? { len: TUNNEL_LEN, hidden: true } : junctionPath(lanes[a], lanes[b]));
     return paths.get(k);
   };
   const busy = new Map(); // junction node → car inside it
@@ -115,7 +79,7 @@ export function createTraffic({ count = 4, seed = 1, speed = 0.42, graph = roadG
   function pickNext(laneId) {
     const L = lanes[laneId];
     const outs = nodes[L.to].out;
-    const fwd = outs.filter((o) => lanes[o].to !== L.from);
+    const fwd = outs.filter((o) => lanes[o].street !== L.street); // (two streets may join the same junctions)
     const pool = fwd.length ? fwd : outs; // U-turn only at a dead end
     return pool[Math.floor(rand() * pool.length)];
   }
@@ -124,7 +88,7 @@ export function createTraffic({ count = 4, seed = 1, speed = 0.42, graph = roadG
   for (let i = 0; i < Math.min(count, starts.length); i++) {
     const lane = starts[(i * 7) % starts.length];
     if (cars.some((c) => c.lane === lane.id)) continue;
-    cars.push({ id: i, lane: lane.id, s: lane.len * (0.3 + 0.4 * rand()), v: 0, top: speed * (0.85 + 0.3 * rand()), next: pickNext(lane.id), j: null, x: 0, z: 0, heading: 0 });
+    cars.push({ id: i, lane: lane.id, s: lane.len * (0.3 + 0.4 * rand()), v: 0, top: speed * (0.85 + 0.3 * rand()), next: pickNext(lane.id), j: null, x: 0, y: 0, z: 0, heading: 0, pitch: 0, hidden: false });
   }
 
   // How far along its lane the car may go: behind the car ahead, or the stop line.
@@ -182,13 +146,16 @@ export function createTraffic({ count = 4, seed = 1, speed = 0.42, graph = roadG
   }
 
   function place(car) {
-    if (car.j) {
-      const p = car.j.path.pos(car.j.s);
-      car.x = p.x; car.z = p.z; car.heading = Math.atan2(p.hx, p.hz);
-    } else {
-      const L = lanes[car.lane];
-      car.x = L.x0 + L.dx * car.s; car.z = L.z0 + L.dz * car.s; car.heading = Math.atan2(L.dx, L.dz);
+    const path = car.j?.path;
+    car.hidden = !!path?.hidden;
+    if (path && !car.hidden) {
+      const p = path.pos(car.j.s);
+      Object.assign(car, { x: p.x, y: p.y, z: p.z, heading: Math.atan2(p.hx, p.hz), pitch: 0 });
+      return;
     }
+    // (in the tunnel: where it will come out)
+    const p = car.hidden ? lanes[car.next].on(0) : lanes[car.lane].on(car.s);
+    Object.assign(car, { x: p.x, y: p.y, z: p.z, heading: Math.atan2(p.dx, p.dz), pitch: Math.atan(p.dy) });
   }
 
   // A new car on an empty lane (null if none is free), or the last car taken off the street.
@@ -197,7 +164,7 @@ export function createTraffic({ count = 4, seed = 1, speed = 0.42, graph = roadG
     const free = starts.filter((l) => !cars.some((c) => c.lane === l.id || (c.j && c.next === l.id)));
     if (!free.length) return null;
     const lane = free[Math.floor(rand() * free.length)];
-    const car = { id: nextId++, lane: lane.id, s: lane.len * 0.5, v: 0, top: speed * (0.85 + 0.3 * rand()), next: pickNext(lane.id), j: null, x: 0, z: 0, heading: 0 };
+    const car = { id: nextId++, lane: lane.id, s: lane.len * 0.5, v: 0, top: speed * (0.85 + 0.3 * rand()), next: pickNext(lane.id), j: null, x: 0, y: 0, z: 0, heading: 0, pitch: 0, hidden: false };
     cars.push(car);
     place(car);
     return car;

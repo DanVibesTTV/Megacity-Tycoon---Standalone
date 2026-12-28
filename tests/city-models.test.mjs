@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { checkStreetPlan, todaysPlan } from '../tools/models/street-plan-check.mjs';
+import { checkStreetPlan } from '../tools/models/street-plan-check.mjs';
 import { FOLDERS, sourceFiles, specFor, checkModel } from '../tools/models/model-spec.mjs';
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -80,13 +80,12 @@ test('the street plan check accepts a smooth plan and names what is wrong with a
   const oval = { nodes: { a: [2, y, -0.6], b: [2, y, 1.2] }, portals: [], lots: [], streets: [
     { from: 'a', to: 'b', points: [] },
     { from: 'a', to: 'b', points: arc(12).map((t) => [2 + 0.9 * Math.sin(t), y, 0.3 - 0.9 * Math.cos(t)]) }] };
-  assert.deepEqual(checkStreetPlan({ ...oval, lots: todaysPlan().lots }).problems.filter((p) => !p.startsWith('lot ')), []);
+  assert.deepEqual(checkStreetPlan(oval).problems.filter((p) => !p.startsWith('left out')), []);
   const bad = (change) => checkStreetPlan({ ...oval, ...change }).problems.join('; ');
   assert.match(bad({ nodes: { a: [1, y, -0.6], b: [1, y, 1.2] } }), /dice/);
   assert.match(bad({ streets: oval.streets.slice(0, 1) }), /dead end/);
   assert.match(bad({ streets: oval.streets.map((s) => ({ ...s, oneWay: true })) }), /reached/);
   assert.match(bad({ streets: [oval.streets[0], { from: 'a', to: 'b', points: [[2.9, y, 0.3]] }] }), /at one point/);
   assert.match(bad({ lots: [{ plot: 1, x: 2, z: 0.3, rot: 0 }] }), /stands on street 0/);
-  // today's streets run through the row of commercial buildings
-  assert.match(checkStreetPlan(todaysPlan()).problems.join('; '), /leaves the ground/);
+  assert.match(bad({ nodes: { a: [4.5, y, -0.6], b: [4.5, y, 1.2] } }), /leaves the ground/);
 });

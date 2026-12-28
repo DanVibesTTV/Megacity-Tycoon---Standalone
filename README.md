@@ -151,10 +151,10 @@ are stored encrypted. Details: [docs/streamer-mode.md](docs/streamer-mode.md).
 
 The pawns (BOT BLAST R-325, walking from square to square), the Food & Supply trucks, the
 Cybernetics drones, the Aérotrain monorail on a raised track loop around the outside of the board (curved corner
-pieces), the apartment towers (one building floor per apartment) and the plaza city (a street network from a road kit, BuildSnap
-kit towers and Futuristic City landmarks, then a megastructure, an advertising block and an
-arcology that take over smaller lots, built lot by lot as players buy properties and growing with
-apartments and type tiers, lit in their owners' colours) are glTF models in `assets/models/`,
+pieces), the apartment towers (one building floor per apartment) and the plaza city (a street network, kit towers and landmarks, then an advertising block and an arcology that take
+over smaller lots, built lot by lot as players buy properties and growing with apartments and
+type tiers, beside a megastructure that gains a module for every 4 properties, all lit in their
+owners' colours) are glTF models in `assets/models/`,
 about 35 MB in all. Every apartment tower gets its own colour scheme and module turns.
 As the city grows, Hong Kong blocks and a filling station fill its edges and the streets come
 alive (`src/local/city-life.js`): low-poly hover cars (68 triangles each, a texture baked from
@@ -170,6 +170,10 @@ Their glowing parts take each player's colour. Artists and licences are listed u
 the main menu and in `assets/models/CREDITS.md`. They are built from the full-size asset pack with
 `npm run models -- "<unzipped pack folder>"` (textures shrunk to WebP, meshes simplified, scaled to the
 board). If the files can't be loaded, the game falls back to its built-in shapes.
+
+Streets and lots follow one plan, `models-src/streets/street-plan.json`. `npm run streets:check`
+tests it (room for dice, coin and buildings, smooth bends, no dead ends), and with `-- --write` it
+goes into the game as `src/local/street-map.js`.
 
 ## Layout
 

@@ -17,9 +17,11 @@
 //   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
 //                               { cell, original (the game's own kit, not BuildSnap), pieces: { role: [[{ geometry, material }], …] } }
 //   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
-//                               CitySmall, CityBridge, CityMega, CityDystopia, CityCyberpunk), lit windows in `color`; userData.size
-//   models.roadKit            → { RoadStraight, RoadCross, RoadT, RoadCurve, RoadCrossing, LightPole }: street tiles
+//                               CitySmall, CityBridge, CityDystopia, CityCyberpunk), lit windows in `color`; userData.size
 //   models.landmark(…) also gives the Hong Kong blocks (HK1 … HK6) and the filling station (CityPump)
+//   models.streets           → Object3D: the street network, in board coordinates | null (no model yet)
+//   models.megastructure     → [[{ geometry, material }, …], …]: the core and its modules in the order they
+//                               join (city-megastructure.js), in board coordinates | null (no model yet)
 //   models.life()             → Promise of the street-life library (cars, set pieces, street furniture),
 //                               loaded on demand: { make(kind) → { obj, mixer, clips } } (city-life.js)
 //   models.warmUp(lifeLib)    → Promise: pre-caches every model on the GPU once (loading screen)
@@ -52,10 +54,8 @@ const BOARD_FILES = {
 const CITY_FILES = {
   snap: 'buildsnap.glb',
   city: 'city.glb',
-  mega: 'city-mega.glb',
   dystopia: 'city-dystopia.glb',
   cyberblock: 'city-cyberpunk.glb',
-  roads: 'roads.glb',
   hk: 'city-hk.glb',
   pump: 'city-pump.glb',
   plaza: 'city-plaza.glb', // original models (models-src/plaza/): they replace the pack's where they exist
@@ -349,7 +349,7 @@ function createLibrary(gltf) {
   let ambientOn = false;
   let stageRef = null;
   let looping = false;
-  const part = (g, name) => g.scene.getObjectByName(name);
+  const part = (g, name) => g?.scene.getObjectByName(name);
 
   // ── ambient loop: idle clips while board animations are on ──
   function loop() {
@@ -718,7 +718,7 @@ function createLibrary(gltf) {
 
   // ── Futuristic City landmarks (plaza) ──
   const landmarks = {};
-  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump, gltf.plaza].filter(Boolean)) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n; // (the last file wins: plaza)
+  for (const g of [gltf.city, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump, gltf.plaza].filter(Boolean)) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n; // (the last file wins: plaza)
   // Their daylight concrete is near white: darker for the night-time plaza (lit parts stay bright).
   // The Futuristic City sets are lit for day; the dystopian and cyberpunk blocks are already dark.
   // The Hong Kong blocks' worn concrete goes darker still, so their glowing windows and signs carry them.
@@ -740,14 +740,18 @@ function createLibrary(gltf) {
     return g;
   }
 
-  // ── road kit: street tiles for the plaza (see city-skyline.js for how they are laid) ──
-  const roadKit = {};
-  for (const n of gltf.roads?.scene.children ?? []) if (n.userData.kind) { n.position.set(0, 0, 0); roadKit[n.userData.kind] = n; }
-  // Daylight asphalt and pavements, toned down for the night-time plaza like the buildings.
-  gltf.roads?.scene.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (!dimmed.has(m)) { m.color.multiplyScalar(0.42); dimmed.add(m); } });
+  // ── streets and megastructure: made for each other, in board coordinates ──
+  const streets = part(gltf.streets, 'Streets');
+  const modules = [];
+  for (let n = 0; part(gltf.megastructure, `Mega_${n}`); n++) {
+    const src = part(gltf.megastructure, `Mega_${n}`), parts = [];
+    src.updateMatrixWorld(true);
+    src.traverse((o) => { if (o.isMesh) parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material: o.material }); });
+    modules.push(parts);
+  }
 
   return {
-    pawn, vehicle, track, aptTower, commercial, snapKit, landmark, roadKit,
+    pawn, vehicle, track, aptTower, commercial, snapKit, landmark, streets, megastructure: modules.length ? modules : null,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;

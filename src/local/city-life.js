@@ -22,7 +22,7 @@ import { createInstancer } from './instancer.js';
 import { fullDetail } from './lod.js';
 
 const TOP = 0.402;          // the board's top face (as in city-skyline.js)
-const HOVER = 0.014;        // hover cars float this high
+const HOVER = 0.01;         // hover cars float this high above the street
 const CARS = ['CarHover', 'CarBubble', 'CarViper', 'CarCountach', 'CarViper2'];
 
 // Set pieces: from city level `at` on. Spots are clear of the streets and lots. `clear`: they make way
@@ -79,8 +79,9 @@ export function createCityLife(stage, { lib, seed = 7 }) {
       const m = carModels.get(c.id);
       if (!m) continue;
       const bob = Math.sin(t * 2.3 + c.id * 1.7) * 0.004;
-      m.obj.position.set(c.x, TOP + HOVER + bob, c.z);
-      m.obj.rotation.y = c.heading;
+      m.obj.visible = !c.hidden; // in the megastructure's tunnel
+      m.obj.position.set(c.x, TOP + c.y + HOVER + bob, c.z);
+      m.obj.rotation.set(-c.pitch, c.heading, 0, 'YXZ');
     }
   }
   function setCars(n) {

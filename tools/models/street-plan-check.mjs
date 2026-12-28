@@ -3,17 +3,26 @@
 //
 //   npm run streets:check                 the plan in models-src/streets/
 //   npm run streets:check -- <file>       another plan
-//   npm run streets:check -- --today      prints today's streets and lots in the same format
+//   npm run streets:check -- --write      also writes it for the game (src/local/street-map.js)
 //
 // All coordinates are board units: X to the right, Z towards the camera, Y up from the board's top face.
 
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { PLOTS, ROADS, ROAD_W, roadTiles } from '../../src/local/skyline-plan.js';
 import { specFor, AREA, DICE, COIN, MEGA, FLAT } from './model-spec.mjs';
 
-const DEFAULT = fileURLToPath(new URL('../../models-src/streets/street-plan.json', import.meta.url));
+export const MAP_FILE = fileURLToPath(new URL('../../src/local/street-map.js', import.meta.url));
+export const DEFAULT = fileURLToPath(new URL('../../models-src/streets/street-plan.json', import.meta.url));
 
+const ROAD_W = 0.34;
+const cell = (w, d) => [w * 0.24 + 0.1, d * 0.24 + 0.1]; // a kit tower with its balconies
+// The city's lots by number: kind, ground size [x, z] before turning, the lots it takes over.
+// (0, a tower in front of the old megastructure, and 15, the old megastructure, are gone.)
+const LOTS = new Map([
+  [1, 'snap', cell(2, 2)], [2, 'snap', cell(2, 1)], [3, 'CityTower'], [4, 'CitySmall'], [5, 'CitySlim'], [6, 'snap', cell(1, 1)],
+  [7, 'snap', cell(2, 1)], [8, 'CityStation'], [9, 'snap', cell(1, 1)], [10, 'HK1'], [11, 'CityPump'], [12, 'HK6'], [13, 'HK5'], [14, 'HK4'],
+  [16, 'CityCyberpunk', null, [2, 4]], [17, 'CityDystopia', null, [1, 3]],
+].map(([id, kind, size, replaces = []]) => [id, { kind, size: size ?? [0, 2].map((i) => specFor(kind).size[i]), replaces }]));
 const MIN_RADIUS = 0.25;       // of a street's centre line
 const MIN_LENGTH = 0.5;        // from junction to junction, so a car fits between them
 const MIN_ANGLE = 35;          // degrees between two streets leaving a junction
@@ -28,22 +37,11 @@ const toBox = (x, z, b) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(
 const DICE_BOX = { x0: -DICE.x, x1: DICE.x, z0: DICE.zMin, z1: DICE.zMax };
 const MEGA_BOX = { x0: -MEGA.x, x1: MEGA.x, z0: MEGA.zMin, z1: MEGA.zMax };
 
-// Ground size of a lot, before turning: [x, z].
-function footprint(plot) {
-  const p = PLOTS[plot];
-  if (p.kind === 'snap') return [p.w * 0.24 + 0.1, p.d * 0.24 + 0.1];
-  const { size } = specFor(p.kind);
-  // CityTower's model is laid out for its quarter turn
-  return [size[0], size[2]];
-}
 const lotBox = (lot) => {
-  const [w, d] = footprint(lot.plot), c = Math.abs(Math.cos(lot.rot ?? 0)), s = Math.abs(Math.sin(lot.rot ?? 0));
+  const [w, d] = LOTS.get(lot.plot).size, c = Math.abs(Math.cos(lot.rot ?? 0)), s = Math.abs(Math.sin(lot.rot ?? 0));
   const hx = (w * c + d * s) / 2 + LOT_PAD, hz = (w * s + d * c) / 2 + LOT_PAD;
   return { x0: lot.x - hx, x1: lot.x + hx, z0: lot.z - hz, z1: lot.z + hz };
 };
-// The lots a plan places: all but the megastructure and the small tower in front of it.
-export const PLAN_LOTS = PLOTS.map((_, i) => i).filter((i) => i !== 0 && PLOTS[i].kind !== 'CityMega');
-
 // Points along a street, at most `step` apart: [{ x, y, z, s (distance from the start) }].
 function sample(line, step = 0.04) {
   const out = [];
@@ -61,7 +59,7 @@ function sample(line, step = 0.04) {
 //   nodes:   { <id>: [x, y, z] }                       junctions, and bends if you like
 //   streets: [{ from, to, points: [[x, y, z], …], width, oneWay }]   points between the two nodes
 //   portals: [<id>, …]                                 street ends inside the megastructure
-//   lots:    [{ plot, x, z, rot }]                     plot: number in skyline-plan.js PLOTS
+//   lots:    [{ plot, x, z, rot }]                     plot: number in LOTS above
 // } → { problems: [sentence], notes: [sentence] }
 export function checkStreetPlan(plan) {
   const problems = [], notes = [];
@@ -141,10 +139,10 @@ export function checkStreetPlan(plan) {
   const seen = new Set();
   const boxes = [];
   for (const lot of lots) {
-    if (!PLAN_LOTS.includes(lot.plot)) { problems.push(`lot ${lot.plot}: no such lot`); continue; }
+    if (!LOTS.has(lot.plot)) { problems.push(`lot ${lot.plot}: no such lot`); continue; }
     if (seen.has(lot.plot)) problems.push(`lot ${lot.plot}: twice`);
     seen.add(lot.plot);
-    const name = `lot ${lot.plot} (${PLOTS[lot.plot].kind === 'snap' ? 'kit tower' : PLOTS[lot.plot].kind})`, b = lotBox(lot);
+    const name = `lot ${lot.plot} (${LOTS.get(lot.plot).kind === 'snap' ? 'kit tower' : LOTS.get(lot.plot).kind})`, b = lotBox(lot);
     if ([[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]].some(([x, z]) => !inArea(x, z))) notes.push(`${name}: reaches into the row of commercial buildings, so it goes when one stands there`);
     const l = lines.find((s) => s.pts.some((p) => toBox(p.x, p.z, b) < s.width / 2 - 1e-6));
     if (l) problems.push(`${name}: stands on ${l.name}`);
@@ -153,38 +151,43 @@ export function checkStreetPlan(plan) {
     if (toBox(COIN.x, COIN.z, b) < COIN.r) problems.push(`${name}: stands where the coin lands`);
     if (over(MEGA_BOX)) problems.push(`${name}: stands on the megastructure's ground`);
     // (a big block takes over the lots it replaces, so those may overlap)
-    for (const o of boxes) if (over(o.b) && !PLOTS[lot.plot].replaces.includes(o.plot) && !PLOTS[o.plot].replaces.includes(lot.plot)) problems.push(`${name} overlaps lot ${o.plot}`);
+    for (const o of boxes) if (over(o.b) && !LOTS.get(lot.plot).replaces.includes(o.plot) && !LOTS.get(o.plot).replaces.includes(lot.plot)) problems.push(`${name} overlaps lot ${o.plot}`);
     boxes.push({ plot: lot.plot, b });
   }
-  const missing = PLAN_LOTS.filter((p) => !seen.has(p));
+  const missing = [...LOTS.keys()].filter((p) => !seen.has(p));
   if (missing.length) (missing.length > MAX_LEFT_OUT ? problems : notes).push(`left out: lot ${missing.join(', ')} (at most ${MAX_LEFT_OUT})`);
   return { problems, notes };
 }
 
-// Today's streets and lots in the plan's format.
-export function todaysPlan() {
-  const r = (v) => +v.toFixed(3);
-  const nodes = {}, id = new Map();
-  const { junctions, runs } = roadTiles(ROADS);
-  junctions.forEach((j, i) => { nodes[`n${i}`] = [r(j.x), 0, r(j.z)]; id.set(`${r(j.x)},${r(j.z)}`, `n${i}`); });
-  const at = (x, z) => id.get(`${r(x)},${r(z)}`);
-  const streets = runs.map(({ x, z, len, alongX }) => {
-    const h = (len + ROAD_W) / 2;
-    return { from: alongX ? at(x - h, z) : at(x, z - h), to: alongX ? at(x + h, z) : at(x, z + h), points: [], width: ROAD_W };
-  });
-  return { nodes, streets, portals: [], lots: PLAN_LOTS.map((plot) => ({ plot, kind: PLOTS[plot].kind, x: PLOTS[plot].x, z: PLOTS[plot].z, rot: r(PLOTS[plot].rot ?? 0) })) };
+// The plan as the game's own module (src/local/street-map.js).
+export function mapModule(plan) {
+  const row = (o) => `    ${JSON.stringify(o)},`;
+  return `// Written by \`npm run streets:check -- --write\` from models-src/streets/street-plan.json: don't edit.
+// The plaza city's streets and lots, in board units (street-net.js, skyline-plan.js).
+export default {
+  nodes: {
+${Object.entries(plan.nodes).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)},`).join('\n')}
+  },
+  streets: [
+${plan.streets.map(({ from, to, points = [], width = ROAD_W, oneWay = false }) => row({ from, to, width, oneWay, points })).join('\n')}
+  ],
+  portals: ${JSON.stringify(plan.portals ?? [])},
+  lots: [
+${plan.lots.map(({ plot, x, z, rot = 0 }) => row({ id: plot, x, z, rot })).join('\n')}
+  ],
+};
+`;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const arg = process.argv[2];
-  if (arg === '--today') console.log(JSON.stringify(todaysPlan(), null, 2));
-  else {
-    const file = arg ?? DEFAULT;
-    if (!fs.existsSync(file)) { console.error(`No plan at ${file}`); process.exit(1); }
-    const { problems, notes } = checkStreetPlan(JSON.parse(fs.readFileSync(file, 'utf8')));
-    for (const p of problems) console.log(`✗ ${p}`);
-    for (const n of notes) console.log(`· ${n}`);
-    if (!problems.length) console.log('✓ the plan fits');
-    process.exitCode = problems.length ? 1 : 0;
-  }
+  const args = process.argv.slice(2), write = args.includes('--write');
+  const file = args.find((a) => !a.startsWith('--')) ?? DEFAULT;
+  if (!fs.existsSync(file)) { console.error(`No plan at ${file}`); process.exit(1); }
+  const plan = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const { problems, notes } = checkStreetPlan(plan);
+  for (const p of problems) console.log(`✗ ${p}`);
+  for (const n of notes) console.log(`· ${n}`);
+  if (!problems.length) console.log('✓ the plan fits');
+  if (write && !problems.length) { fs.writeFileSync(MAP_FILE, mapModule(plan)); console.log('written: src/local/street-map.js'); }
+  process.exitCode = problems.length ? 1 : 0;
 }

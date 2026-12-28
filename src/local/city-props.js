@@ -1,5 +1,5 @@
 // Street furniture and rooftops for the plaza city (part of city-life.js): streetlights along
-// the streets (in place of the road kit's poles), traffic lights at the junctions, posters along
+// the streets, traffic lights at the junctions, posters along
 // the kerbs, path lights in front of the built lots, and billboards on the roofs. Billboards and
 // posters show the streamer's emotes (billboard-screen.js). (No bins, benches or rooftop
 // clutter: too small to see at the board's zoom, see city-life.js.)
@@ -15,6 +15,7 @@ import { createScreens } from './billboard-screen.js';
 
 const BOARDS = ['Billboard1', 'Billboard2', 'Billboard3'];
 const POSTERS = ['Poster1', 'Poster2', 'Poster3'];
+const UP = new THREE.Vector3(0, 1, 0);
 const LIFT = 0.035; // the traffic lights stand on a post this tall, clear of the cars
 
 function rng(seed) {
@@ -59,21 +60,21 @@ export function createCityProps(stage, { spawn, drop, instance = () => {}, top, 
     drop(m);
   };
 
-  // ── always there: streetlights (the kit's poles go) and traffic lights ──
+  // ── always there: streetlights and traffic lights ──
   const fixed = [];
-  const poles = stage.scene.getObjectByName('cityLightPoles');
-  const streetlights = lightSpots().map((s) => put('StreetLight', s.x, top, s.z, s.rot)).filter(Boolean);
-  if (streetlights.length && poles) poles.visible = false;
+  const streetlights = lightSpots().map((s) => put('StreetLight', s.x, top + s.y, s.z, s.rot)).filter(Boolean);
   fixed.push(...streetlights);
   for (const s of trafficLightSpots()) {
     const m = put('TrafficLight', 0, 0, 0, s.rot);
     if (!m) continue;
     // the model's post stands at its left end: put that on the corner, raised on a post
+    m.obj.rotation.y = 0;
     const box = new THREE.Box3().setFromObject(m.obj);
-    const foot = new THREE.Vector3(box.min.x + 0.0015, 0, (box.min.z + box.max.z) / 2 - 0.004);
-    m.obj.position.set(s.x - foot.x, top + LIFT, s.z - foot.z);
+    const foot = new THREE.Vector3(box.min.x + 0.0015, 0, (box.min.z + box.max.z) / 2 - 0.004).applyAxisAngle(UP, s.rot);
+    m.obj.rotation.y = s.rot;
+    m.obj.position.set(s.x - foot.x, top + s.y + LIFT, s.z - foot.z);
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0026, LIFT, 8), POST_MAT);
-    post.position.set(s.x, top + LIFT / 2, s.z);
+    post.position.set(s.x, top + s.y + LIFT / 2, s.z);
     post.userData.own = true;
     m.obj.parent.add(post);
     m.post = post;
@@ -281,7 +282,6 @@ export function createCityProps(stage, { spawn, drop, instance = () => {}, top, 
       for (const m of fixed) m.post?.removeFromParent();
       roofProps.forEach((p) => remove(p.m));
       roofProps = [];
-      if (poles) poles.visible = true;
       screens.dispose();
     },
   };
