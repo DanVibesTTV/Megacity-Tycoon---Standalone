@@ -368,3 +368,137 @@ function transit({ box, face }, up) {
 for (const [kind,fn] of Object.entries({ Cyber:cyber, Data:data, Transit:transit })) {
   for(const up of [false,true]) await save('Com'+kind+(up?2:1), b=>fn(b,up), [.5,up ? .6:.4,.5], up?2000:1500);
 }
+
+// Landmark lots use the same material palette as the modular towers.
+// Leave the approved kerb dimensions to the runtime by using a full-size sill.
+function slim({ box }) {
+  box(ink,0,0,0,.18,.082,.34,.029);
+  box(steel,0,.082,0,.17,.082,.328,.026,.87);
+  box(glass,0,.164,0,.146,.682,.274,.021);
+  for(const s of [-1,1]) {
+    box(steel,s*.071,.145,-.057,.031,.732,.12);
+    for(let i=0;i<5;i++)
+      box(i===3 ? rim : ink,s*.072,.208+i*.124,.063,.016,.051,.097);
+  }
+  for(let i=0;i<5;i++){
+    box(ink,0,.205+i*.119,.134,.1,.066,.027);
+    box(i===2 ? glow : steel,0,.214+i*.119,.148,.066,.037,.018);
+  }
+  box(ink,0,.846,0,.176,.052,.307,.022);
+  box(glow,0,.898,0,.17,.043,.295,.021);
+  box(steel,0,.941,-.035,.112,.039,.159,.02);
+}
+
+function small({ box }) {
+  box(ink,0,0,0,.58,.076,.59,.056);
+  box(steel,0,.076,0,.532,.101,.529,.042,.92);
+  // Shift the lift shaft away from the stepped balconies.
+  box(glass,-.133,.173,-.038,.226,.785,.395,.032);
+  box(ink,-.133,.958,-.038,.244,.056,.415,.04);
+  box(glow,-.133,1.014,-.038,.221,.044,.39,.04);
+  box(steel,-.133,1.058,-.068,.124,.012,.188);
+  box(glow,-.205,.161,.167,.046,.73,.027);
+  for(let i=0;i<4;i++) {
+    const y=.177+i*.178,z=.036-i*.026;
+    box(glass,.104,y,z,.287,.128,.379,.034);
+    box(ink,.104,y+.017,z+.188,.224,.08,.019);
+    box(i===1 ? glow : rim,.055,y+.031,z+.199,.095,.043,.014);
+    box(i===2 ? glow : steel,.095,y+.128,z,.364,.05,.444,.046);
+  }
+  box(ink,.095,.889,-.043,.294,.035,.329,.038);
+}
+
+function station({ box, drum, face }) {
+  box(ink,0,0,0,1.49,.061,.36,.043);
+  box(steel,0,.061,0,1.419,.066,.335,.04,.94);
+  box(glass,0,.127,0,1.335,.198,.28,.036);
+  box(ink,.118,.15,.142,.829,.138,.022);
+  // An equalizer on the studio frontage, with restrained lit bars.
+  for(let i=0;i<9;i++) {
+    const h=[.044,.084,.103,.071,.04,.07,.111,.081,.049][i];
+    box(i%3===1 ? glow : steel,-.212+i*.083,.216-h/2,.157,.047,h,.026);
+  }
+  box(steel,0,.325,0,1.412,.053,.324,.04);
+  box(glow,.143,.378,.097,.819,.029,.056);
+  box(ink,-.448,.12,.005,.275,.293,.313,.031);
+  box(steel,-.448,.413,0,.248,.041,.262,.031);
+  drum(steel,-.448,.454,0,.052,.051);
+  // Faceted parabolic receiver. Wind the shallow bowl on both sides.
+  const at=(i,r,h)=>[-.448+Math.sin(i*Math.PI/6)*r,.505+h,Math.cos(i*Math.PI/6)*r];
+  for(let i=0;i<12;i++) {
+    const p=[at(i,.032,0),at(i,.167,.081),at(i+1,.167,.081),at(i+1,.032,0)];
+    face(rim,p);
+    face(steel,p.reverse());
+    face(glow,[at(i,.167,.081),at(i,.167,.061),at(i+1,.167,.061),at(i+1,.167,.081)]);
+  }
+  drum(ink,-.448,.501,0,.034,.101);
+  drum(glow,-.448,.602,0,.045,.041);
+  for(let i=0;i<3;i++) box(steel,.323+i*.103,.378,-.035,.062,.054,.143);
+  box(ink,.627,.378,-.024,.083,.167,.108);
+  box(glow,.627,.545,-.024,.062,.068,.071);
+}
+
+function pump({ box }) {
+  // Side kerbs and rear kiosk only. The game places the two cars at
+  // (+/-0.15,0) on its own paving. No deck crosses either parking bay.
+  for(const s of [-1,1]) {
+    box(ink,s*.311,0,0,.108,.042,.85,.025);
+    box(steel,s*.311,.042,.036,.061,.25,.082);
+    box(glow,s*.313,.086,.084,.044,.121,.023);
+    box(steel,s*.311,.042,.31,.071,.061,.164,.022);
+  }
+  box(steel,0,0,-.318,.50,.058,.194,.036);
+  box(glass,0,.058,-.318,.458,.105,.174);
+  box(ink,0,.163,-.318,.499,.033,.206,.025);
+  box(glow,0,.196,-.257,.371,.025,.048);
+  box(ink,0,0,.01,.092,.259,.201,.022);
+  box(steel,0,.088,.106,.066,.078,.024);
+  box(glow,0,.178,.105,.061,.039,.023);
+  box(steel,0,.259,.014,.716,.044,.469,.056);
+  box(glow,0,.303,.014,.698,.03,.454,.058);
+  box(ink,0,.333,.014,.586,.027,.338,.046);
+}
+
+// A frontage is cut into bands of three bays. Projecting canopies and a
+// roof edge unite the perimeter blocks without repeating their silhouettes.
+function perimeter({ box },w,d,volumes,variant) {
+  box(ink,0,0,0,w,.055,d,.046);
+  box(steel,0,.055,0,w-.048,.062,d-.05,.037,.94);
+  for(const [j,[x,z,a,b,h]] of volumes.entries()) {
+    const rows=Math.floor((h-.16)/.126);
+    box(glass,x,.117,z,a,h-.19,b,.033);
+    for(let i=0;i<rows;i++){
+      const y=.141+(h-.20)*i/rows;
+      box(ink,x,y,z+b/2,a-.054,.067,.022);
+      for(let k=-1;k<=1;k++){
+        const key=(variant+i*5+k+2*j)%7;
+        box(key===1 ? glow : key===4 ? rim : steel,x+k*a*.25,y+.014,z+b/2+.014,a*.175,.041,.016);
+      }
+      const s=x<0?-1:1;
+      box(i%3===1 ? steel : ink,x+s*a/2,y,z,.026,.062,b*.68);
+    }
+    box(steel,x,h-.073,z,a+.035,.043,b+.035,.034);
+    box(ink,x,h-.03,z,a+.01,.03,b+.01,.028);
+    box(glow,x,h-.029,z+b/2+.014,a*.72,.034,.028);
+    if(j>0 || a<.29 || b<.29)
+      box(steel,x,h,z-.021,a*.56,.037,b*.52,.016);
+  }
+  const [x,z,a,b,h]=volumes[0];
+  box(glow,x-a*.29,h,z,.052,.022,b*.69);
+}
+
+// The two front terraces stay below 0.55 so they cannot hide the cross street.
+const lots = [
+  ['CitySlim',slim,.18,.98,.34], ['CitySmall',small,.58,1.07,.59],
+  ['CityStation',station,1.49,.66,.36], ['CityPump',pump,.73,.36,.85],
+  ['HK1',b=>perimeter(b,.73,.80,[
+    [-.124,-.078,.346,.504,.515],[.174,.115,.213,.445,.393]],1),.73,.55,.80],
+  ['HK4',b=>perimeter(b,.66,.64,[
+    [.101,-.035,.348,.439,.91],[-.177,.062,.152,.381,.62]],4),.66,.94,.64],
+  ['HK5',b=>perimeter(b,.59,.71,[
+    [0,-.154,.476,.302,.924],[-.104,.151,.239,.237,.697],[.13,.139,.149,.214,.465]],5),.59,.95,.71],
+  ['HK6',b=>perimeter(b,.63,.72,[
+    [0,-.126,.508,.334,.487],[.093,.165,.31,.183,.32]],6),.63,.55,.72],
+];
+for(const [name,fn,w,h,d] of lots)
+  await save(name,fn,[w,h,d],name==='CitySlim'?1200:2500);
