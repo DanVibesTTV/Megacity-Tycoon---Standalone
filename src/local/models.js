@@ -59,6 +59,8 @@ const CITY_FILES = {
   hk: 'city-hk.glb',
   pump: 'city-pump.glb',
   plaza: 'city-plaza.glb', // original models (models-src/plaza/): they replace the pack's where they exist
+  streets: 'city-streets.glb',
+  megastructure: 'city-megastructure.glb',
 };
 const FILES = isMobile ? BOARD_FILES : { ...BOARD_FILES, ...CITY_FILES };
 // Street life (traffic, set pieces, street furniture): loaded with the match (models.life()).
@@ -741,7 +743,10 @@ function createLibrary(gltf) {
   }
 
   // ── streets and megastructure: made for each other, in board coordinates ──
-  const streets = part(gltf.streets, 'Streets');
+  const streets = part(gltf.streets, 'Streets') ?? null;
+  // (few triangles over a wide area: always drawn in full, so kerbs and lines stay straight;
+  // no image-based light: it would turn the dark ground grey, and buildings and lights stand out less)
+  streets?.traverse((o) => { if (o.isMesh) { o.geometry.userData.lod = false; o.material.envMapIntensity = 0; } });
   const modules = [];
   for (let n = 0; part(gltf.megastructure, `Mega_${n}`); n++) {
     const src = part(gltf.megastructure, `Mega_${n}`), parts = [];

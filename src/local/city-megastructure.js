@@ -34,7 +34,6 @@ export function createMegastructure({ stage, parent, modules, material }) {
     for (const [mat, geos] of byMat) {
       const merged = mergeGeometries(geos.map(plain), false);
       if (!merged) continue;
-      merged.userData.lod = true; // simplified far away (lod.js)
       group.add(new THREE.Mesh(merged, mat));
     }
     return group;
