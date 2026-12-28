@@ -102,7 +102,7 @@ shot('2-board');
 // Models, not the built-in shapes, and nothing of the plaza city.
 const files = await js(`performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.endsWith('.glb')).map((u) => u.split('/').pop())`);
 console.log('models read:', files.join(', '));
-assert.deepEqual(files.sort(), ['aerotrain.glb', 'apartments.glb', 'cargo-truck.glb', 'drone.glb', 'pawn-bot.glb']);
+assert.deepEqual(files.sort(), ['apartments.glb', 'cargo-truck.glb', 'commercial.glb', 'drone.glb', 'monorail.glb', 'pawn-bot.glb']);
 
 for (const [sq, name] of [[1, 'Scrap Kitchen'], [5, 'Black Market'], [22, null], [33, null]]) {
   await tap(await js(`megacity.screenOf(${sq})`));
