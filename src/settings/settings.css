@@ -155,6 +155,8 @@
 .mobile .settings-card .settings-tab { flex: 1; padding: 10px 6px; }
 .mobile .settings-x { min-width: 40px; min-height: 40px; }
 .mobile .settings-hint { margin-left: 0; }
+.mobile .settings-bench-result { margin-left: 0; }
+.mobile .settings-bench-stats { justify-content: space-between; gap: 10px; }
 .mobile .settings-pane { height: auto; min-height: 180px; }
 .mobile .settings-card footer { margin-top: 14px; }
 @media (max-width: 560px) { .mobile .settings-row { grid-template-columns: 1fr; gap: 6px; } }

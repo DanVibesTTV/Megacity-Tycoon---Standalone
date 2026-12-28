@@ -257,13 +257,17 @@ span.swatch { display: inline-block; }
 .mobile .opts.list { display: grid; grid-template-columns: 1fr 1fr; }
 .mobile #toast { max-width: calc(100% - 24px); width: max-content; }
 .mobile #credits, .mobile #history { padding: 8px; }
+.mobile #bench-overlay { width: max-content; max-width: calc(100% - 16px); top: 8px; }
+.mobile #bench-overlay .left { min-width: 70px; white-space: nowrap; }
+.mobile #bench-overlay .bar { flex: 1 1 90px; width: 90px; min-width: 30px; }
+.mobile #bench-overlay button { min-height: 38px; padding: 4px 16px; }
 
 @media (orientation: portrait) {
   .mobile { --panel-w: 0px; }
   .mobile #stage, .mobile #simulate { bottom: auto; right: 0; height: var(--stage-h); }
   .mobile #panel { top: calc(var(--stage-h) / var(--ui-scale)); left: 0; width: auto; border-left: 0; border-top: 1px solid var(--line); }
   .mobile .modes { grid-template-columns: 1fr; }
-  .mobile #players { grid-template-columns: 1fr 1fr; }
+  .mobile #players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mobile #players .sub { flex-wrap: wrap; column-gap: 8px; }
 }
 @media (orientation: landscape) {

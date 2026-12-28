@@ -304,6 +304,9 @@ function render() {
         <label class="settings-row settings-check"><span>FPS counter</span>
           <span><input type="checkbox" data-instant="showFps" ${draft.showFps ? 'checked' : ''}> Show frames per second${isMobile ? '' : ' (F3)'}</span>
         </label>
+        ${isMobile ? `<label class="settings-row settings-check"><span>City</span>
+          <span><input type="checkbox" data-instant="city" ${draft.city ? 'checked' : ''}> Buildings and streets in the middle of the board</span>
+        </label>` : ''}
         <label class="settings-row settings-check"><span>Board animations</span>
           <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> ${isMobile ? 'Turn lights around the board' : "Turn lights, street cars and the city's moving set pieces"}</span>
         </label>
@@ -317,7 +320,7 @@ function render() {
             <output class="settings-traffic-value">${speedLabel(draft.trafficSpeed)}</output>
           </span>
         </label>
-        ${isMobile ? '' : benchmarkPaneHtml()}
+        ${benchmarkPaneHtml()}
 `,
     audio: `
         <label class="settings-row"><span>Effects volume</span>

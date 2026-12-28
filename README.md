@@ -75,8 +75,8 @@ a Steam release would ship the `dist:steam` folder (`dist:dir` with the in-game 
 
 ### Android app
 
-A mobile version for phones and tablets: the board, networks, apartments and commercial buildings
-without the plaza city, and a tap on any square opens its stat card. Try it on a PC with
+A mobile version for phones and tablets: the whole board with its city, but without the street life
+(cars, streetlights, billboards), and a tap on any square opens its stat card. Try it on a PC with
 `npm run serve` and http://127.0.0.1:8765/?mobile=1. Building, signing and what differs:
 [docs/android.md](docs/android.md).
 

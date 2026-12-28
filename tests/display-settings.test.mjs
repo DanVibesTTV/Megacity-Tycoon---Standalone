@@ -13,7 +13,7 @@ test('sanitizeSettings falls back to defaults for missing or bad values', () => 
   const s = sanitizeSettings({ windowMode: 'exclusive', resolution: { width: 10, height: 10 }, uiScale: 7, fpsCap: 59, sfxVolume: 'loud', muted: 'yes' });
   assert.deepEqual(s, { ...DEFAULT_SETTINGS });
   const ok = sanitizeSettings({ windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144 });
-  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144, sfxVolume: 0.8, musicVolume: 0.5, muted: false, boardFx: true, networkTraffic: true, trafficSpeed: 1, showFps: false, debugMode: false, graphicsQuality: 'high' });
+  assert.deepEqual(ok, { version: 1, windowMode: 'windowed', resolution: { width: 1600, height: 900 }, uiScale: 1.25, fpsCap: 144, sfxVolume: 0.8, musicVolume: 0.5, muted: false, boardFx: true, city: true, networkTraffic: true, trafficSpeed: 1, showFps: false, debugMode: false, graphicsQuality: 'high' });
 });
 
 test('sanitizeSettings keeps the volume between 0 and 1 and the mute flag', () => {
@@ -94,6 +94,8 @@ test('mobile version: lighter defaults, and menus sized for the screen\'s short 
   assert.equal(sanitizeSettings(null, MOBILE_DEFAULTS).fpsCap, 30);
   assert.equal(sanitizeSettings({ fpsCap: 60 }, MOBILE_DEFAULTS).fpsCap, 60);
   assert.equal(sanitizeSettings({ fpsCap: 7 }, MOBILE_DEFAULTS).graphicsQuality, 'medium');
+  assert.equal(sanitizeSettings(null, MOBILE_DEFAULTS).city, true); // the switch Settings → Graphics → City
+  assert.equal(sanitizeSettings({ city: false }, MOBILE_DEFAULTS).city, false);
   assert.equal(touchUiScaleFor('auto', 390, 844), 1);
   assert.ok(touchUiScaleFor('auto', 844, 390) < 1);
   assert.equal(touchUiScaleFor('auto', 1200, 1920), 1.5);

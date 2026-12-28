@@ -1,8 +1,10 @@
 // Which build is this? The Android app (android/) shows the same page in a full-screen web view and
-// adds window.megacityAndroid (MainActivity.java): version(), openExternal(url).
+// adds window.megacityAndroid (MainActivity.java): version(), openExternal(url),
+// system() (JSON for the benchmark).
 //
-// isMobile switches the game to its mobile version: no plaza city (buildings, streets, cars, set
-// pieces) and none of its files, squares open their stat card when tapped, and a phone layout.
+// isMobile switches the game to its mobile version: the plaza city without street life (cars, set
+// pieces, street furniture) and can be switched off, squares open their stat card when tapped, and a
+// phone layout.
 // Open the browser version with ?mobile=1 to try it on a PC. Details: docs/android.md.
 
 const g = globalThis;

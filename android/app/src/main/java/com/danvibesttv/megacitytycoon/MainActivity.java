@@ -1,6 +1,7 @@
 package com.danvibesttv.megacitytycoon;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Intent;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -23,6 +24,8 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
  * The game in a full-screen web view. Its files are in the APK's assets and are served to the page
@@ -93,6 +96,26 @@ public class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface
         public String version() { return BuildConfig.VERSION_NAME; }
+
+        /** For the benchmark's result (src/bench/results.js): the kind of device, nothing that names the player. */
+        @JavascriptInterface
+        public String system() {
+            ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
+            getSystemService(ActivityManager.class).getMemoryInfo(mem);
+            // The system keeps some memory to itself: round up to the size on the box.
+            double gb = Math.ceil(mem.totalMem / (double) (1 << 30));
+            boolean named = Build.VERSION.SDK_INT >= 31 && !Build.UNKNOWN.equals(Build.SOC_MODEL);
+            try {
+                return new JSONObject()
+                    .put("cpu", named ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL : Build.HARDWARE)
+                    .put("cores", Runtime.getRuntime().availableProcessors())
+                    .put("ramGb", gb)
+                    .put("os", "Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL)
+                    .toString();
+            } catch (JSONException e) {
+                return "{}";
+            }
+        }
 
         @JavascriptInterface
         public void openExternal(String url) { runOnUiThread(() -> openInBrowser(Uri.parse(url))); }

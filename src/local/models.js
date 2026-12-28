@@ -15,15 +15,15 @@
 //   models.commercial(type, level, color) → Object3D: the commercial building of a type (food, cyber,
 //                               data, transit), level 1 or 2, at board scale
 //   models.towerKit          → the building kit for the plaza's towers (src/local/city-skyline.js):
-//                               { cell, pieces: { role: [[{ geometry, material }], …] } } | null (mobile version)
+//                               { cell, pieces: { role: [[{ geometry, material }], …] } }
 //   models.landmark(kind, color) → Object3D: a plaza building (CityTower, CitySlim, CityStation, CitySmall,
 //                               CityDystopia, CityCyberpunk, HK1, HK4 … HK6, CityPump), lit windows in
 //                               `color`; userData.size
-//   models.streets           → Object3D: the street network, in board coordinates | null (mobile version)
+//   models.streets           → Object3D: the street network, in board coordinates
 //   models.megastructure     → [[{ geometry, material }, …], …]: the core and its modules in the order they
-//                               join (city-megastructure.js), in board coordinates | null (mobile version)
+//                               join (city-megastructure.js), in board coordinates
 //   models.life()             → Promise of the street-life library (cars, set pieces, street furniture),
-//                               loaded on demand: { make(kind) → { obj, mixer, clips } } (city-life.js)
+//                               loaded on demand: { make(kind) → { obj, mixer, clips } } (city-life.js) | null (mobile version)
 //   models.warmUp(lifeLib)    → Promise: pre-caches every model on the GPU once (loading screen)
 //   prefetchModels()          → starts reading the model files early (main menu); modelProgress()
 //   models.setAmbient(on)     → idle animations (pawns breathing, drone rotors) while board animations are on
@@ -39,24 +39,21 @@ import { mergeInPlace } from './merge-parts.js';
 import { simplified, lodReady, LOD_LEVELS } from './lod.js';
 import { isMobile } from '../platform.js';
 
-// What stands on the board and its networks.
-const BOARD_FILES = {
+// The board and its networks, and the plaza city. The mobile version loads them all; its app holds
+// these files and no other models (android/app/build.gradle).
+const FILES = {
   pawn: 'pawn-bot.glb',
   truck: 'cargo-truck.glb',
   drone: 'drone.glb',
   monorail: 'monorail.glb',
   apartments: 'apartments.glb',
   commercial: 'commercial.glb',
-};
-// The plaza city. The mobile version has none, and its app leaves these files out
-// (android/app/build.gradle).
-const CITY_FILES = {
   plaza: 'city-plaza.glb', // landmarks and the tower kit
   streets: 'city-streets.glb',
   megastructure: 'city-megastructure.glb',
 };
-const FILES = isMobile ? BOARD_FILES : { ...BOARD_FILES, ...CITY_FILES };
 // Street life (traffic, set pieces, street furniture): loaded with the match (models.life()).
+// The mobile version has none of it.
 // (Nothing smaller than a car: people, bikes, crates, bins, benches and rooftop clutter were
 // dropped, too small to see at the board's zoom. The cars are low-poly, ~70 triangles.)
 const LIFE_FILES = {
@@ -623,8 +620,8 @@ function createLibrary(gltf) {
   }
 
   // ── tower kit: each piece as its geometries (piece-local, board units) and materials ──
-  const towerKit = gltf.plaza ? { cell: 0.24, pieces: {} } : null; // null: no plaza city (mobile version)
-  for (const piece of gltf.plaza?.scene.children ?? []) {
+  const towerKit = { cell: 0.24, pieces: {} };
+  for (const piece of gltf.plaza.scene.children) {
     const { role, cell } = piece.userData;
     if (!role) continue;
     towerKit.cell = cell ?? towerKit.cell;
@@ -648,7 +645,7 @@ function createLibrary(gltf) {
 
   // ── landmarks (plaza) ──
   const landmarks = {};
-  for (const n of gltf.plaza?.scene.children ?? []) if (n.userData.kind) landmarks[n.userData.kind] = n;
+  for (const n of gltf.plaza.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
   for (const n of Object.values(landmarks)) mergeInPlace(n); // parts per material: fewer draw calls
   function landmark(kind, color) {
     const src = landmarks[kind];
