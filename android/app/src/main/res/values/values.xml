@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Megacity Tycoon</string>
+    <color name="game_bg">#120F1A</color>
+    <style name="Game" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/game_bg</item>
+        <item name="android:statusBarColor">@color/game_bg</item>
+        <item name="android:navigationBarColor">@color/game_bg</item>
+    </style>
+</resources>

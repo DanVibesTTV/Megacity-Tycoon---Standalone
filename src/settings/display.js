@@ -57,14 +57,18 @@ export const DEFAULT_SETTINGS = Object.freeze({
   graphicsQuality: 'high',
 });
 
+// The mobile version starts lighter on the battery and the graphics chip.
+export const MOBILE_DEFAULTS = Object.freeze({ ...DEFAULT_SETTINGS, windowMode: 'windowed', fpsCap: 30, graphicsQuality: 'medium' });
+export const MOBILE_MAX_PIXEL_RATIO = 2; // phones have 3 or more, which costs a lot and hardly shows
+
 export const TRAFFIC_SPEED = { min: 0.25, max: 4, step: 0.25 };
 
 const isRes = (r) => r && Number.isFinite(r.width) && Number.isFinite(r.height)
   && r.width >= MIN_RESOLUTION.width && r.height >= MIN_RESOLUTION.height && r.width <= 16384 && r.height <= 16384;
 
 // Cleans up whatever was stored (old versions, hand edits, garbage) into valid settings.
-export function sanitizeSettings(raw) {
-  const s = { ...DEFAULT_SETTINGS };
+export function sanitizeSettings(raw, defaults = DEFAULT_SETTINGS) {
+  const s = { ...defaults };
   if (!raw || typeof raw !== 'object') return s;
   if (WINDOW_MODES.some((m) => m.id === raw.windowMode)) s.windowMode = raw.windowMode;
   if (isRes(raw.resolution)) s.resolution = { width: Math.round(raw.resolution.width), height: Math.round(raw.resolution.height) };
@@ -155,4 +159,12 @@ export function uiScaleFor(setting, cssW, cssH) {
   if (typeof setting === 'number') return setting;
   const s = Math.min(cssH / 1080, cssW / 1600);
   return Math.round(Math.max(0.75, Math.min(2.5, s)) * 100) / 100;
+}
+
+// The same on a phone or tablet, whose screens are measured by their short side (360–430 CSS pixels
+// on phones, 600 and up on tablets). Lying down, a phone has little height, so menus shrink a bit.
+export function touchUiScaleFor(setting, cssW, cssH) {
+  if (typeof setting === 'number') return setting;
+  const s = cssH >= cssW ? cssW / 390 : cssH / 420;
+  return Math.round(Math.max(0.8, Math.min(1.5, s)) * 100) / 100;
 }
