@@ -307,11 +307,11 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   const stopLoading = showLoading();
   // The 3D models (bots, apartments, vehicles); null → the built-in shapes.
   const models = await loadModels(st);
-  const lifeLib = models?.towerKit ? await models.life?.() : null;
+  const lifeLib = await models?.life?.() ?? null; // (null in the mobile version)
   if (token !== runToken) return stopLoading();
   models?.setAmbient(ambientOn(), st);
-  // Mobile version: nothing is built in the plaza (no towerKit, see models.js), and info cards can be closed.
-  const view = createRenderer(st, { seats, networks: false, models, skyline: !isMobile && !models?.towerKit, closableCards: isMobile });
+  // skyline: the renderer's box towers, only without the models. Mobile version: info cards can be closed.
+  const view = createRenderer(st, { seats, networks: false, models, skyline: !models && !isMobile, closableCards: isMobile });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
   await models?.warmUp?.(lifeLib, getSettings().graphicsQuality);
@@ -346,10 +346,8 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   current.com = createCommercialView(st, { colors: seats.map((p) => p.color), models });
   current.com.sync(match.game);
   // The plaza city, growing with the city (models only).
-  if (models?.towerKit) {
-    current.sky = createCitySkyline(st, { kit: models.towerKit, landmark: models.landmark, streets: models.streets, megastructure: models.megastructure, colors: seats.map((p) => p.color) });
-    current.sky.setAnimated(getSettings().boardFx);
-    current.sky.sync(match.game);
+  if (models) {
+    showCity(cityOn());
     // Street life (traffic, set pieces, street furniture): loaded and pre-cached with the rest above.
     if (lifeLib) {
       current.life = createCityLife(st, { lib: lifeLib });
@@ -363,6 +361,17 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   if (bench) benchLoop(token);
   else if (client) clientLoop(token);
   else loop(token);
+}
+
+// The plaza city can be switched off in the mobile version (Settings → Graphics → City).
+const cityOn = () => !isMobile || getSettings().city;
+function showCity(on) {
+  if (!current?.nets || !current.models || on === !!current.sky) return; // (nets: the board has been set up)
+  if (!on) { current.sky.dispose(); current.sky = null; getStage().invalidate(); return; }
+  const { models, match } = current;
+  current.sky = createCitySkyline(getStage(), { kit: models.towerKit, landmark: models.landmark, streets: models.streets, megastructure: models.megastructure, colors: match.players.map((p) => p.color) });
+  current.sky.setAnimated(getSettings().boardFx);
+  current.sky.sync(match.game);
 }
 
 // Pawns breathing and drones hovering while nothing else moves: decoration, so not on mobile.
@@ -1185,6 +1194,7 @@ function applySound(s) {
 onSettingsChange((st) => applySound(st.settings));
 onSettingsChange((st) => {
   current?.nets?.setVehicles(st.settings.networkTraffic);
+  showCity(cityOn());
   current?.sky?.setAnimated(st.settings.boardFx);
   current?.life?.setAnimated(st.settings.boardFx);
   current?.models?.setAmbient(ambientOn());

@@ -9,10 +9,11 @@ same thing in a browser on a PC.
 
 ## What is different from the PC version
 
-- **No plaza city.** Buildings, streets, cars and set pieces are neither drawn nor loaded, and their
-  models aren't in the APK (`BOARD_FILES` / `CITY_FILES` in `src/local/models.js`, `copyGame` in
-  `android/app/build.gradle`). The property networks (trucks, drones, monorails, data), apartments,
-  commercial buildings and the players' bots stay. The bots' idle breathing is off.
+- **The city without street life.** Buildings, megastructure and streets stand in the plaza as on the
+  PC. Cars, set pieces, streetlights, traffic lights and billboards are neither drawn nor loaded, and
+  their models aren't in the APK (`LIFE_FILES` / `LIFE_SETS` in `src/local/models.js`, `copyGame` in
+  `android/app/build.gradle`). **Settings → Graphics → City** switches the city off, for slower
+  phones; the switch also works during a game. The bots' idle breathing is off.
 - **Tap a square** (any of the 40) for its stat card, with an ✕ to close it (`src/local/square-card.js`).
   When the player can do something with the square, the card has a button for it, so a stray tap never
   buys or sells. The game's own info cards get an ✕ too.

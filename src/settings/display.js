@@ -45,6 +45,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Board animations: the turn lights (the light around the rail, owned properties blinking) and
   // the city's moving decoration (street cars, set pieces). Off = none of it is even built.
   boardFx: true,
+  // The plaza city (buildings, streets, megastructure). Only the mobile version offers the switch.
+  city: true,
   // Trucks, drones, trains and data pulses on the property networks (they show each owner's
   // tier). Off = none are built.
   networkTraffic: true,
@@ -78,6 +80,7 @@ export function sanitizeSettings(raw, defaults = DEFAULT_SETTINGS) {
   if (Number.isFinite(raw.musicVolume)) s.musicVolume = Math.round(Math.min(1, Math.max(0, raw.musicVolume)) * 100) / 100;
   if (typeof raw.muted === 'boolean') s.muted = raw.muted;
   if (typeof raw.boardFx === 'boolean') s.boardFx = raw.boardFx;
+  if (typeof raw.city === 'boolean') s.city = raw.city;
   if (typeof raw.networkTraffic === 'boolean') s.networkTraffic = raw.networkTraffic;
   if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
   if (typeof raw.debugMode === 'boolean') s.debugMode = raw.debugMode;

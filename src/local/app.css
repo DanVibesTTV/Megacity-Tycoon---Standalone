@@ -263,7 +263,7 @@ span.swatch { display: inline-block; }
   .mobile #stage, .mobile #simulate { bottom: auto; right: 0; height: var(--stage-h); }
   .mobile #panel { top: calc(var(--stage-h) / var(--ui-scale)); left: 0; width: auto; border-left: 0; border-top: 1px solid var(--line); }
   .mobile .modes { grid-template-columns: 1fr; }
-  .mobile #players { grid-template-columns: 1fr 1fr; }
+  .mobile #players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mobile #players .sub { flex-wrap: wrap; column-gap: 8px; }
 }
 @media (orientation: landscape) {

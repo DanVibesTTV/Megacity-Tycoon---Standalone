@@ -16,9 +16,10 @@ gets the version's section from here.
   parked walker are remade to match.
 - **Much lighter on older PCs:** a late game now draws about two thirds fewer triangles and a third
   fewer objects, and the 3D models take 11 MB instead of 32.
-- **Android version:** the game now also comes as an app for Android phones and tablets. It leaves
-  the city in the middle of the board out, keeps the trucks, drones, monorails, data, apartments and
-  commercial buildings, and shows a square's stat card when you tap it.
+- **Android version:** the game now also comes as an app for Android phones and tablets. It has
+  the city in the middle of the board without its street life (cars, streetlights, billboards), and
+  shows a square's stat card when you tap it. On a slower phone, **Settings → Graphics → City**
+  switches the city off.
 - **Commercial buildings:** type control can now build. From **tier 2** of a type, buy that type's
   commercial permit (200) and put one commercial building on one of your squares of that type
   (150): a Cooling Warehouse for Food, an Implant Clinic, a Server Farm or a Freight Depot. At
