@@ -1,4 +1,4 @@
-// What the original models (models-src/: plaza, commercial, monorail, street) must meet to work in
+// What the original models (models-src/: plaza, commercial, monorail, street, megastructure, streets) must meet to work in
 // the game: names, sizes, budgets, materials. The build (build-models.mjs) refuses a model that
 // doesn't, and it can be run on its own:
 //
@@ -46,12 +46,35 @@ const STREET = {
   Truck: { size: [0.25, 0.271, 0.62], tris: 800, glow: 'PLAYER_GLOW' },
   Walker: { size: [0.61, 0.32, 0.24], tris: 600, materials: 4 },
 };
+// The megastructure (Mega_0, the core, and Mega_1 … Mega_8, added one by one) and the streets are laid
+// out in board coordinates: X to the right, Z towards the camera, Y = 0 on the board's top face.
+// Ground for streets and lots: inside the row of commercial buildings, above the round counter.
+export const AREA = { x: 4.6, zMin: -4.6, zMax: 1.65, corner: 6.5 }; // corner: |x| + |z|
+export const DICE = { x: 1.4, zMin: -0.05, zMax: 1.25 };  // where the dice come to rest, at any turn
+export const COIN = { x: 0, z: -0.85, r: 1 };             // where the coin lands
+export const MEGA = { x: 1.6, zMin: -4.6, zMax: -1.95, height: 2 }; // the megastructure's ground
+export const FLAT = 0.005;                                // highest paving where dice and coin land
+// Nothing may hide the lanes and squares behind the city: seen from the game camera, every point has to
+// fall on the board in front of z = BACK.
+const CAMERA = { y: 29.174, z: 20.849 }; // over the board's top face
+const BACK = -5.45;
+export const behind = (y, z) => z - y * (CAMERA.z - z) / (CAMERA.y - y);
+const MEGA_MODULE = /^Mega_([0-8])$/;
 const KIT_TRIS = { ground: 150, wall: 120, corner: 60, roof: 20, trim: 40, top: 200 };
 const COMMERCIAL = /^Com(Food|Cyber|Data|Transit)([12])$/;
 
 // The rules for a model by its name, or null for a name the game doesn't know.
 export function specFor(name) {
   if (MONORAIL[name]) return { ...MONORAIL[name], folder: 'monorail', extras: { kind: name } };
+  const module = name.match(MEGA_MODULE)?.[1];
+  if (module) {
+    return { box: [[-MEGA.x, 0, MEGA.zMin], [MEGA.x, MEGA.height, MEGA.zMax]], tris: module === '0' ? 1500 : 900, sight: true,
+      glow: module === '0' ? null : 'PLAYER_GLOW', folder: 'megastructure', extras: { kind: name } };
+  }
+  if (name === 'Streets') {
+    return { box: [[-AREA.x, 0, AREA.zMin], [AREA.x, MEGA.height, AREA.zMax]], tris: 6000, materials: 4, big: true, sight: true, clear: true,
+      folder: 'streets', extras: { kind: name } };
+  }
   if (STREET[name]) return { ...STREET[name], folder: 'street', extras: { kind: name } };
   if (LANDMARKS[name]) return { glow: 'PLAYER_GLOW', ...LANDMARKS[name], folder: 'plaza', extras: { kind: name } };
   const role = name.match(/^Kit_([a-z]+)_\d+$/)?.[1];
@@ -61,7 +84,7 @@ export function specFor(name) {
   return null;
 }
 
-export const FOLDERS = ['plaza', 'commercial', 'monorail', 'street'];
+export const FOLDERS = ['plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets'];
 export const sourceFiles = (folder) => (fs.existsSync(path.join(ROOT, folder)) ? fs.readdirSync(path.join(ROOT, folder)) : []).filter((f) => f.endsWith('.glb')).sort()
   .map((f) => ({ name: path.basename(f, '.glb'), file: path.join(ROOT, folder, f) }));
 
@@ -112,7 +135,31 @@ export function checkModel(name, doc) {
       else if (spec.full?.includes(i) && (min[i] > lo[i] + eps || max[i] < hi[i] - eps)) out.push(`${'xyz'[i]} must reach from ${lo[i].toFixed(3)} to ${hi[i].toFixed(3)}`);
     }
   }
+  if (spec.sight || spec.clear) out.push(...groundProblems(node, spec));
   return out;
+}
+
+// Models in board coordinates: what they would hide, and what lies where the dice and the coin land.
+function groundProblems(node, spec) {
+  const out = new Set();
+  node.traverse((n) => {
+    for (const p of n.getMesh()?.listPrimitives() ?? []) {
+      const pos = p.getAttribute('POSITION'), index = p.getIndices();
+      if (!index) continue;
+      const v = [[], [], []];
+      for (let i = 0; i + 2 < index.getCount(); i += 3) {
+        for (let k = 0; k < 3; k++) pos.getElement(index.getScalar(i + k), v[k]);
+        if (v.some(([, y, z]) => behind(y, z) < BACK - 0.01)) out.add('too tall for its place: it hides the lanes behind the city');
+        if (!spec.clear) continue;
+        if (v.some(([x, , z]) => Math.abs(x) + Math.abs(z) > AREA.corner + 0.01)) out.add('reaches into the row of commercial buildings at a corner');
+        if (Math.max(...v.map((q) => q[1])) <= FLAT + 1e-4) continue;
+        const [x0, x1, z0, z1] = [Math.min(...v.map((q) => q[0])), Math.max(...v.map((q) => q[0])), Math.min(...v.map((q) => q[2])), Math.max(...v.map((q) => q[2]))];
+        if (x0 < DICE.x && x1 > -DICE.x && z0 < DICE.zMax && z1 > DICE.zMin) out.add(`higher than ${FLAT} where the dice land`);
+        if (Math.hypot(Math.max(x0 - COIN.x, 0, COIN.x - x1), Math.max(z0 - COIN.z, 0, COIN.z - z1)) < COIN.r) out.add(`higher than ${FLAT} where the coin lands`);
+      }
+    }
+  });
+  return [...out];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

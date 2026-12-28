@@ -29,7 +29,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../../assets/models');
 const SRC = process.argv[2];
 // These need no pack: they use assets/models and models-src.
-const NO_PACK = ['lowcars', 'apartments', 'plaza', 'commercial', 'monorail', 'street'];
+const NO_PACK = ['lowcars', 'apartments', 'plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets'];
 if (!process.argv[3]?.split(',').every((j) => NO_PACK.includes(j)) && (!SRC || !fs.existsSync(SRC))) {
   console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
   process.exit(1);
@@ -927,7 +927,8 @@ const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain:
   hongkong: buildHongKong, vehicles: buildVehicles, sets: buildSets, pump: buildPump,
   props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars,
   plaza: () => buildSources('plaza', 'city-plaza.glb'), commercial: () => buildSources('commercial', 'commercial.glb'),
-  monorail: () => buildSources('monorail', 'monorail.glb'), street: buildStreet };
+  monorail: () => buildSources('monorail', 'monorail.glb'), street: buildStreet,
+  megastructure: () => buildSources('megastructure', 'city-megastructure.glb'), streets: () => buildSources('streets', 'city-streets.glb') };
 for (const k of Object.keys(PROPS)) jobs[`prop:${k}`] = () => buildProp(k);
 for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
 for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);
