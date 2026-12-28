@@ -14,7 +14,7 @@ for(const curved of [false,true]) {
     return [(1.3+x)*Math.cos(a),y,(1.3+x)*Math.sin(a)];
   }));
   // Open ends are always joined to the identical adjacent profile.
-  m.sweep(rows,i=>[2,6].includes(i)?'TRACK_LIGHT':i===4?silver:steel,false);
+  m.sweep(rows,i=>[2,6].includes(i)?'TRACK_LIGHT':steel,false);
   await m.save(curved?'TrackCurve':'TrackBeam',import.meta.url,curved?300:100);
 }
 {

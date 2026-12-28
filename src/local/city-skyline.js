@@ -1,4 +1,4 @@
-// The plaza city, in place of the renderer's box towers: streets, kit towers (models.snapKit),
+// The plaza city, in place of the renderer's box towers: streets, kit towers (models.towerKit),
 // landmarks (models.landmark: towers, a TV-station slab, city blocks) and the megastructure
 // (city-megastructure.js). Lots and streets come from one street plan (skyline-plan.js,
 // street-net.js). It grows with the city and reacts to every player:
@@ -10,7 +10,7 @@
 //     apartments + 2 × type tiers, capped per lot so nothing hides the squares at the top
 // New floors and new towers rise in (when board animations are on).
 //
-//   const sky = createCitySkyline(stage, { kit: models.snapKit, landmark: models.landmark,
+//   const sky = createCitySkyline(stage, { kit: models.towerKit, landmark: models.landmark,
 //     streets: models.streets, megastructure: models.megastructure, colors });
 //   sky.sync(game); sky.setAnimated(on); sky.dispose();
 //
@@ -20,12 +20,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLOTS, skylinePlan, megaPlan } from './skyline-plan.js';
-import { streetMesh } from './street-mesh.js';
 import { createMegastructure } from './city-megastructure.js';
 
 const TOP = 0.402;          // the board's top face (renderer: THICK + BEVEL + 0.002)
 const NEUTRAL = '#22d3ee';  // light strips before anybody owns a tower
-const GLOW = 1.4;
+const GLOW = 1.2;           // as the landmarks' (models.js GLOW.city): brighter lights clip, and lime windows would look yellow
 const TINT = 0.45;
 
 // Small deterministic hash, so a tower keeps its look as it grows.
@@ -49,10 +48,7 @@ export function createCitySkyline(stage, { kit, landmark = null, streets = null,
       if (!glowMats.has(color)) {
         const g = m.clone();
         g.emissive = new THREE.Color(color);
-        // The original kit's lights stay as dark as the landmarks' (models.js GLOW.city): brighter ones
-        // clip, and a lime owner's windows would look yellow.
-        g.emissiveIntensity = kit.original ? 1.2 : GLOW;
-        if (!kit.original) g.color.lerp(new THREE.Color(color), 0.7);
+        g.emissiveIntensity = GLOW;
         glowMats.set(color, g);
       }
       return glowMats.get(color);
@@ -132,7 +128,7 @@ export function createCitySkyline(stage, { kit, landmark = null, streets = null,
     return g;
   }
 
-  // A Futuristic City landmark on its lot, with a neon kerb round the lot in the owner's colour.
+  // A landmark on its lot, with a neon kerb round the lot in the owner's colour.
   function buildLandmark(plot, seat) {
     const { x, z, kind, rot } = PLOTS[plot];
     const color = colorOf(seat);
@@ -165,11 +161,13 @@ export function createCitySkyline(stage, { kit, landmark = null, streets = null,
     return kerbMats.get(color);
   };
 
-  // Streets, always there: the street model, or plain ribbons along the plan without it.
-  const roads = streets?.clone() ?? streetMesh();
-  roads.name = 'cityStreets';
-  roads.position.y = TOP;
-  root.add(roads);
+  // Streets, always there (the model is shared with the library).
+  const roads = streets?.clone();
+  if (roads) {
+    roads.name = 'cityStreets';
+    roads.position.y = TOP;
+    root.add(roads);
+  }
 
   const base = new THREE.Group();
   base.position.y = TOP;
@@ -220,7 +218,6 @@ export function createCitySkyline(stage, { kit, landmark = null, streets = null,
       towers.clear();
       for (const m of [...glowMats.values(), ...tintMats.values(), ...kerbMats.values()]) m.dispose();
       mega?.dispose();
-      if (!streets) roads.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); // (the model is shared)
       stage.scene.remove(root);
     },
   };

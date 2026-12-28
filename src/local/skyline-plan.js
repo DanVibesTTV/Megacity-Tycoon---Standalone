@@ -19,7 +19,7 @@ const LOTS = [
   { id: 7, kind: 'snap', w: 2, d: 1, max: 3 },
   { id: 8, kind: 'CityStation' },
   { id: 9, kind: 'snap', w: 1, d: 1, max: 2 },
-  { id: 10, kind: 'HK1' },          // Hong Kong blocks fill the gaps
+  { id: 10, kind: 'HK1' },          // small blocks fill the gaps
   { id: 11, kind: 'CityPump' },     // the filling station
   { id: 12, kind: 'HK6' },
   { id: 13, kind: 'HK5' },

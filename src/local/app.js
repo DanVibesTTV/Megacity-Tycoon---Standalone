@@ -307,11 +307,11 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   const stopLoading = showLoading();
   // The 3D models (bots, apartments, vehicles); null → the built-in shapes.
   const models = await loadModels(st);
-  const lifeLib = models?.snapKit ? await models.life?.() : null;
+  const lifeLib = models?.towerKit ? await models.life?.() : null;
   if (token !== runToken) return stopLoading();
   models?.setAmbient(ambientOn(), st);
-  // Mobile version: nothing is built in the plaza (no snapKit, see models.js), and info cards can be closed.
-  const view = createRenderer(st, { seats, networks: false, models, skyline: !isMobile && !models?.snapKit, closableCards: isMobile });
+  // Mobile version: nothing is built in the plaza (no towerKit, see models.js), and info cards can be closed.
+  const view = createRenderer(st, { seats, networks: false, models, skyline: !isMobile && !models?.towerKit, closableCards: isMobile });
   // Created before the intro so its light is part of the first shader compile (no stutter later).
   const fx = createBoardFx(st);
   await models?.warmUp?.(lifeLib, getSettings().graphicsQuality);
@@ -346,8 +346,8 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   current.com = createCommercialView(st, { colors: seats.map((p) => p.color), models });
   current.com.sync(match.game);
   // The plaza city, growing with the city (models only).
-  if (models?.snapKit) {
-    current.sky = createCitySkyline(st, { kit: models.snapKit, landmark: models.landmark, streets: models.streets, megastructure: models.megastructure, colors: seats.map((p) => p.color) });
+  if (models?.towerKit) {
+    current.sky = createCitySkyline(st, { kit: models.towerKit, landmark: models.landmark, streets: models.streets, megastructure: models.megastructure, colors: seats.map((p) => p.color) });
     current.sky.setAnimated(getSettings().boardFx);
     current.sky.sync(match.game);
     // Street life (traffic, set pieces, street furniture): loaded and pre-cached with the rest above.

@@ -51,7 +51,7 @@ def copyGame = tasks.register('copyGame', Sync) {
     from(repo) {
         include 'index.html', 'core/**', 'games/**', 'renderer/**', 'src/**', 'showcase/**', 'vendor/**', 'assets/**'
         exclude 'assets/emotes/**', '**/*.md'
-        exclude 'assets/models/buildsnap.glb', 'assets/models/city*.glb', 'assets/models/roads.glb'
+        exclude 'assets/models/city*.glb'
         exclude 'assets/models/veh-*.glb', 'assets/models/set-*.glb', 'assets/models/prop-*.glb'
     }
     into layout.buildDirectory.dir('game')

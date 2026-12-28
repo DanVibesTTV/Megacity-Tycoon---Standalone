@@ -6,6 +6,16 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **A new city:** every building in the middle of the board is new, made for this game in one neon
+  style. A cyberpunk **megastructure** rises at the top and gains a module for every 4 properties
+  the players buy, each lit in its owner's colour, with roads running through it. The streets are
+  new too, with smooth bends and round junctions, and keep the middle clear for the dice and the
+  coin flip.
+- **New commercial buildings, trucks and monorail:** each trade has its own building, with a
+  different look once upgraded. The trucks, the trains and their track, the streetlights and the
+  parked walker are remade to match.
+- **Much lighter on older PCs:** a late game now draws about two thirds fewer triangles and a third
+  fewer objects, and the 3D models take 11 MB instead of 32.
 - **Android version:** the game now also comes as an app for Android phones and tablets. It leaves
   the city in the middle of the board out, keeps the trucks, drones, monorails, data, apartments and
   commercial buildings, and shows a square's stat card when you tap it.

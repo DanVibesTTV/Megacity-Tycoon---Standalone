@@ -22,11 +22,10 @@ const LANDMARKS = {
   CitySmall: { size: [0.58, 1.07, 0.59], tris: 2500 },
   CityStation: { size: [1.49, 0.66, 0.36], tris: 2500 },
   CityPump: { size: [0.73, 0.36, 0.85], tris: 2500 },
-  HK1: { size: [0.73, 0.96, 0.8], tris: 2500 },
+  HK1: { size: [0.73, 0.55, 0.8], tris: 2500 },
   HK4: { size: [0.66, 0.94, 0.64], tris: 2500 },
   HK5: { size: [0.59, 0.95, 0.71], tris: 2500 },
-  HK6: { size: [0.63, 0.96, 0.72], tris: 2500 },
-  CityMega: { size: [2.3, 1.14, 2.28], tris: 8000, big: true },
+  HK6: { size: [0.63, 0.55, 0.72], tris: 2500 },
   CityCyberpunk: { size: [1.7, 1.17, 0.9], tris: 6000, big: true },
   CityDystopia: { size: [1.45, 1.18, 2.2], tris: 6000, big: true },
 };
