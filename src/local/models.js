@@ -15,7 +15,7 @@
 //   models.commercial(type, level, color) → Object3D: the commercial building of a type (food, cyber,
 //                               data, transit), level 1 or 2, at board scale | null if it has no model yet
 //   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
-//                               { cell, pieces: { role: [[{ geometry, material }], …] } }
+//                               { cell, original (the game's own kit, not BuildSnap), pieces: { role: [[{ geometry, material }], …] } }
 //   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
 //                               CitySmall, CityBridge, CityMega, CityDystopia, CityCyberpunk), lit windows in `color`; userData.size
 //   models.roadKit            → { RoadStraight, RoadCross, RoadT, RoadCurve, RoadCrossing, LightPole }: street tiles
@@ -676,6 +676,7 @@ function createLibrary(gltf) {
   const snapKit = gltf.snap ? { cell: 0.24, pieces: {} } : null; // null: no plaza city (mobile version)
   const kitPieces = (gltf.plaza?.scene.children ?? []).filter((n) => n.userData.role);
   const kitComplete = ['ground', 'wall', 'corner', 'roof', 'trim'].every((r) => kitPieces.some((n) => n.userData.role === r));
+  if (snapKit) snapKit.original = kitComplete;
   for (const piece of kitComplete ? kitPieces : gltf.snap?.scene.children ?? []) {
     const { role, cell } = piece.userData;
     if (!role) continue;

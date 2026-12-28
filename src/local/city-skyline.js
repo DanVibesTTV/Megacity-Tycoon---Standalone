@@ -45,8 +45,10 @@ export function createCitySkyline(stage, { kit, landmark = null, roadKit = null,
       if (!glowMats.has(color)) {
         const g = m.clone();
         g.emissive = new THREE.Color(color);
-        g.emissiveIntensity = GLOW;
-        g.color.lerp(new THREE.Color(color), 0.7);
+        // The original kit's lights stay as dark as the landmarks' (models.js GLOW.city): brighter ones
+        // clip, and a lime owner's windows would look yellow.
+        g.emissiveIntensity = kit.original ? 1.2 : GLOW;
+        if (!kit.original) g.color.lerp(new THREE.Color(color), 0.7);
         glowMats.set(color, g);
       }
       return glowMats.get(color);
