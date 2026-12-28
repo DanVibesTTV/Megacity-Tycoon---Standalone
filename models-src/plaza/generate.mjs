@@ -1,4 +1,4 @@
-// Source for the first five Neon City models. Run from the repo with Node 22+ after npm install.
+// Neon City plaza and commercial model source. Run from the repo with Node 22+ after npm install.
 // All dimensions are final board units. No imported meshes, textures, or runtime changes.
 import { Document, NodeIO } from '@gltf-transform/core';
 import { fileURLToPath } from 'node:url';
@@ -104,6 +104,120 @@ function frontage({ box }, ground) {
   }
 }
 
+// Alternate frontages use the same +Z wall and sill datum as the first two samples.
+// Hide backs against the cell. This saves triangles when many floors are merged.
+function facade({ face }) {
+  function panel(m, x, y, z, width, height) {
+    const l = x - width/2, r = x + width/2;
+    face(m, [[l,y,z], [r,y,z], [r,y+height,z], [l,y+height,z]]);
+  }
+  panel(glass, 0, -0.12, 0.12, 0.24, 0.24);
+  return panel;
+}
+
+function shop(b, variant) {
+  const panel = facade(b);
+  const { box } = b;
+  // The door is recessed between the original corner sill blocks.
+  if (variant === 2) {
+    // Broad loading door with a luminous lintel and two dark shutters.
+    box(ink, 0, -0.12, 0.134, 0.206, 0.174, 0.028);
+    for (const x of [-0.043, 0.043]) panel(steel, x, -0.12, 0.15, 0.07, 0.14);
+    box(glow, 0, 0.042, 0.146, 0.134, 0.048, 0.052);
+    box(steel, 0, 0.09, 0.143, 0.228, 0.03, 0.046);
+  } else if (variant === 3) {
+    // Asymmetric lobby with a vertical sign beside a clipped canopy.
+    box(ink, -0.034, -0.12, 0.135, 0.132, 0.18, 0.03);
+    box(steel, 0.072, -0.12, 0.137, 0.066, 0.20, 0.034);
+    box(glow, 0.072, -0.035, 0.159, 0.046, 0.118, 0.022);
+    box(rim, -0.033, 0.057, 0.153, 0.164, 0.046, 0.078, 0.026, 0.86);
+  } else {
+    // Twin display windows and a dark central entrance under one visor.
+    box(ink, 0, -0.12, 0.136, 0.217, 0.162, 0.032);
+    for (const x of [-0.072, 0.072]) panel(glow, x, -0.047, 0.154, 0.047, 0.069);
+    box(steel, 0, 0.042, 0.151, 0.225, 0.066, 0.078, 0.02, 0.86);
+  }
+}
+
+// Local coordinates for the window panes, from left to right. Walls 3 and 6
+// are unlit to break up the repeating window pattern.
+const windows = {
+  2: [[steel, -0.045, 0.069], [glow, 0.043, 0.077]],
+  3: [[steel, -0.043, 0.077], [steel, 0.045, 0.069]],
+  4: [[glow, 0, 0.105]],
+  5: [[glow, -0.064, 0.045], [steel, 0.031, 0.092]],
+  6: [[rim, -0.061, 0.045], [steel, 0.035, 0.088]],
+};
+
+function wall(b, variant) {
+  const panel = facade(b);
+  const { face } = b;
+  // Raised bay. The sill below closes the bottom of the window recess.
+  panel(ink, 0, -0.051, 0.14, 0.20, 0.107);
+  face(ink, [[-0.10,0.056,0.12], [-0.10,0.056,0.14], [0.10,0.056,0.14], [0.10,0.056,0.12]]);
+  for (const x of [-0.1, 0.1]) {
+    const side = [[x,-0.051,0.14], [x,-0.051,0.12], [x,0.056,0.12], [x,0.056,0.14]];
+    face(ink, x < 0 ? side.reverse() : side);
+  }
+  for (const [m, x, width] of windows[variant]) {
+    panel(m, x, variant === 5 ? -0.01 : -0.023, 0.143, width, 0.052);
+  }
+  // The adjacent sill or the corner closes each end.
+  panel(steel, 0, -0.096, 0.168, 0.24, 0.045);
+  face(steel, [[-0.12,-0.051,0.12], [-0.12,-0.051,0.168], [0.12,-0.051,0.168], [0.12,-0.051,0.12]]);
+}
+
+function corner({ face }) {
+  // At -X/+Z. The top continues the sill. The dark fascia wraps around the
+  // outside and returns along the door opening on the ground floor.
+  const a = -0.168, b = -0.12, y = -0.096, h = -0.051;
+  face(steel, [[a,h,-b], [a,h,-a], [b,h,-a], [b,h,-b]]);
+  face(glass, [[a,y,-a], [b,y,-a], [b,h,-a], [a,h,-a]]);
+  face(glass, [[a,y,-b], [a,y,-a], [a,h,-a], [a,h,-b]]);
+  face(glass, [[b,y,-a], [b,y,-b], [b,h,-b], [b,h,-a]]);
+  face(glass, [[b,y,-b], [a,y,-b], [a,h,-b], [b,h,-b]]);
+}
+
+function roof({ box }) {
+  // Thin lip above the wall avoids coplanar faces on the original samples.
+  box(ink, 0, 0.12, 0, 0.24, 0.001, 0.24);
+}
+
+function trim({ face }) {
+  // Each parapet has one owner light, flush with the top and the outer face.
+  // Leave the bottom open against the tower. Close both ends at the corners.
+  const z = 0.168, y = 0.163, e = 0.12;
+  for (const [left, right, m] of [[-e, -0.053, glass], [-0.053, 0.053, glow], [0.053, e, glass]]) {
+    face(m, [[left,e,z], [right,e,z], [right,y,z], [left,y,z]]);
+    face(m, [[left,y,e], [left,y,z], [right,y,z], [right,y,e]]);
+  }
+  face(glass, [[e,e,e], [-e,e,e], [-e,y,e], [e,y,e]]);
+  face(glass, [[-e,e,e], [-e,e,z], [-e,y,z], [-e,y,e]]);
+  face(glass, [[e,e,z], [e,e,e], [e,y,e], [e,y,z]]);
+}
+
+// Stay inside the smallest roof even after a quarter turn.
+function rooftop({ box }, variant) {
+  if (variant === 1) {
+    // Two offset heat exchangers.
+    for (const s of [-1, 1]) {
+      const h = s === 1 ? 0.069 : 0.099;
+      box(glass, s*0.049, 0.12, 0, 0.079, h, 0.154, 0.014, 0.91);
+      box(steel, s*0.049, 0.12+h, 0, 0.054, 0.014, 0.109);
+    }
+  } else if (variant === 2) {
+    // Small service penthouse with a recessed roof.
+    box(steel, 0, 0.12, 0, 0.182, 0.074, 0.164, 0.03, 0.85);
+    box(rim, 0, 0.194, 0, 0.155, 0.026, 0.14, 0.026);
+    box(ink, 0, 0.22, 0, 0.104, 0.009, 0.089);
+  } else {
+    // A fin on a broad, low equipment deck.
+    box(glass, 0, 0.12, 0, 0.178, 0.049, 0.164, 0.026);
+    box(steel, 0.028, 0.169, 0, 0.083, 0.087, 0.125, 0, 0.72);
+    box(rim, 0.028, 0.256, 0, 0.06, 0.018, 0.09);
+  }
+}
+
 // Chillers remain visible when the two flared production stacks go up.
 function food({ box, drum }, upgrade) {
   const roof = upgrade ? 0.346 : 0.252;
@@ -136,7 +250,7 @@ async function save(name, sculptor, limits, budget, kit = null) {
   const attr = (type, array) => doc.createAccessor().setBuffer(buffer).setType(type).setArray(array);
   const min = [Infinity, Infinity, Infinity], max = min.map(() => -Infinity);
   let count = 0;
-  assert.ok(model.parts.has(glow) && model.parts.size <= 5);
+  assert.ok((kit || model.parts.has(glow)) && model.parts.size <= 5);
   for (const [key, { pos, normals, indices }] of model.parts) {
     for (let i = 0; i < pos.length; i++) {
       min[i%3] = Math.min(min[i%3], pos[i]);
@@ -168,3 +282,10 @@ await save('Kit_ground_1', b => frontage(b, true), [0.24, 0.24, 0.187], 150, 'gr
 await save('Kit_wall_1', b => frontage(b, false), [0.24, 0.24, 0.187], 120, 'wall');
 await save('ComFood1', b => food(b, false), [0.50, 0.40, 0.50], 1500);
 await save('ComFood2', b => food(b, true), [0.50, 0.60, 0.50], 2000);
+
+for (const n of [2, 3, 4]) await save('Kit_ground_' + n, b => shop(b, n), [0.24, 0.24, 0.187], 150, 'ground');
+for (const n of [2, 3, 4, 5, 6]) await save('Kit_wall_' + n, b => wall(b, n), [0.24, 0.24, 0.187], 120, 'wall');
+await save('Kit_corner_1', corner, [0.048, 0.045, 0.048], 60, 'corner');
+await save('Kit_roof_1', roof, [0.24, 0.022, 0.24], 20, 'roof');
+await save('Kit_trim_1', trim, [0.24, 0.05, 0.055], 40, 'trim');
+for (const n of [1, 2, 3]) await save('Kit_top_' + n, b => rooftop(b, n), [0.24, 0.16, 0.24], 200, 'top');
