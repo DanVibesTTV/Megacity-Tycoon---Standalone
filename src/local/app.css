@@ -257,6 +257,10 @@ span.swatch { display: inline-block; }
 .mobile .opts.list { display: grid; grid-template-columns: 1fr 1fr; }
 .mobile #toast { max-width: calc(100% - 24px); width: max-content; }
 .mobile #credits, .mobile #history { padding: 8px; }
+.mobile #bench-overlay { width: max-content; max-width: calc(100% - 16px); top: 8px; }
+.mobile #bench-overlay .left { min-width: 70px; white-space: nowrap; }
+.mobile #bench-overlay .bar { flex: 1 1 90px; width: 90px; min-width: 30px; }
+.mobile #bench-overlay button { min-height: 38px; padding: 4px 16px; }
 
 @media (orientation: portrait) {
   .mobile { --panel-w: 0px; }

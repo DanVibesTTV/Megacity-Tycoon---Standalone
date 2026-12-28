@@ -18,10 +18,14 @@ same thing in a browser on a PC.
   When the player can do something with the square, the card has a button for it, so a stray tap never
   buys or sells. The game's own info cards get an ✕ too.
 - **Layout:** upright the board is on top and the panel below; lying down the panel is on the right.
-- **Settings** start at Medium quality and 30 FPS, and leave out window modes, keys, the benchmark
-  and Streamer Mode.
+- **Settings** start at Medium quality and 30 FPS, and leave out window modes, keys and
+  Streamer Mode.
+- **Benchmark** (Settings → Graphics) works as on the PC, and **Send results** opens the same form in the
+  browser. The app adds the chip, RAM, Android version and device model (`Bridge.system()`); the column
+  "Window mode" says `mobile, city on` or `city off`. There is no results file: the app keeps the last
+  result. Without the street life the numbers don't compare with a PC's.
 - **Back** closes what is on top, then leaves the game for the menu (`megacityBack` in `app.js`).
-  Leaving the app autosaves and pauses the music.
+  Leaving the app autosaves, pauses the music and stops a running benchmark.
 
 ## Building
 

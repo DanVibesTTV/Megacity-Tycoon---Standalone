@@ -40,12 +40,13 @@ export function frameStats(times) {
 }
 
 // What the frame rate says, in a few words (shown under the result).
-export function verdict({ avgFps, low1Fps }, fpsCap = 0) {
+// thing: what the player holds or sits at ('PC', 'device').
+export function verdict({ avgFps, low1Fps }, fpsCap = 0, thing = 'PC') {
   if (!avgFps) return 'No frames were measured.';
-  if (fpsCap && avgFps >= fpsCap * 0.95 && low1Fps >= fpsCap * 0.6) return `Holds the ${fpsCap} FPS limit. Set the limit to Unlimited to see how far this PC goes.`;
+  if (fpsCap && avgFps >= fpsCap * 0.95 && low1Fps >= fpsCap * 0.6) return `Holds the ${fpsCap} FPS limit. Set the limit to Unlimited to see how far this ${thing} goes.`;
   if (avgFps >= 50) return 'Smooth.';
   if (avgFps >= 30) return 'Playable. A lower graphics quality or a 30 FPS limit makes it steadier.';
-  return 'Slow on this PC. Try Low graphics quality, a lower resolution or a 30 FPS limit.';
+  return `Slow on this ${thing}. Try Low graphics quality, ${thing === 'PC' ? 'a lower resolution' : 'no city'} or a 30 FPS limit.`;
 }
 
 // ── anonymous system info ──

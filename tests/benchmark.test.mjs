@@ -44,7 +44,8 @@ test('verdict', () => {
   assert.match(verdict({ avgFps: 59.8, low1Fps: 50 }, 60), /Holds the 60 FPS limit/);
   assert.match(verdict({ avgFps: 30, low1Fps: 25 }, 30), /Holds the 30/);
   assert.match(verdict({ avgFps: 42, low1Fps: 25 }, 0), /Playable/);
-  assert.match(verdict({ avgFps: 20, low1Fps: 10 }, 0), /Slow/);
+  assert.match(verdict({ avgFps: 20, low1Fps: 10 }, 0), /Slow on this PC/);
+  assert.match(verdict({ avgFps: 20, low1Fps: 10 }, 0, 'device'), /Slow on this device.*no city/);
 });
 
 test('GPU model from the WebGL renderer string', () => {

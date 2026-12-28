@@ -19,7 +19,7 @@ gets the version's section from here.
 - **Android version:** the game now also comes as an app for Android phones and tablets. It has
   the city in the middle of the board without its street life (cars, streetlights, billboards), and
   shows a square's stat card when you tap it. On a slower phone, **Settings → Graphics → City**
-  switches the city off.
+  switches the city off, and the **benchmark** shows how well your device runs the game.
 - **Commercial buildings:** type control can now build. From **tier 2** of a type, buy that type's
   commercial permit (200) and put one commercial building on one of your squares of that type
   (150): a Cooling Warehouse for Food, an Implant Clinic, a Server Farm or a Freight Depot. At

@@ -320,7 +320,7 @@ function render() {
             <output class="settings-traffic-value">${speedLabel(draft.trafficSpeed)}</output>
           </span>
         </label>
-        ${isMobile ? '' : benchmarkPaneHtml()}
+        ${benchmarkPaneHtml()}
 `,
     audio: `
         <label class="settings-row"><span>Effects volume</span>

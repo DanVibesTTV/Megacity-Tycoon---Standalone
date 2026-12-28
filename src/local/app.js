@@ -442,7 +442,7 @@ function benchOverlay(onStop) {
 }
 
 async function benchSystem() {
-  const info = (await window.megacityDesktop?.benchmark?.system?.().catch(() => null)) ?? {
+  const info = (await window.megacityDesktop?.benchmark?.system?.().catch(() => null)) ?? (android ? JSON.parse(android.system()) : null) ?? {
     cores: navigator.hardwareConcurrency, ramGb: navigator.deviceMemory, os: navigator.userAgentData?.platform ?? '',
   };
   try {
@@ -470,6 +470,7 @@ async function benchLoop(token) {
   const overlay = benchOverlay(() => toMenu());
   const timers = [
     setInterval(() => {
+      if (cancelled()) return overlay.remove(); // at once: the move being shown may take a moment to end
       const now = performance.now();
       const ms = now - t0;
       if (!measuring && !done && ms >= minWarmMs && (ms >= maxWarmMs || settled(warmTimes, now))) {
@@ -533,7 +534,7 @@ async function benchLoop(token) {
   const size = stage.renderer.getDrawingBufferSize(new THREE.Vector2());
   const result = makeResult({
     stats: frameStats(times),
-    settings: { quality: s.graphicsQuality, fpsCap: s.fpsCap, windowMode: s.windowMode, boardFx: s.boardFx, networkTraffic: s.networkTraffic },
+    settings: { quality: s.graphicsQuality, fpsCap: s.fpsCap, windowMode: isMobile ? `mobile, city ${s.city ? 'on' : 'off'}` : s.windowMode, boardFx: s.boardFx, networkTraffic: s.networkTraffic },
     render: { width: size.x, height: size.y },
     system: await benchSystem(),
     gameVersion,
@@ -1153,6 +1154,7 @@ if (isMobile) {
   // can end it without another word. Save now, and go quiet until it is back.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) autosaveNow();
+    if (document.hidden && current?.bench) { toMenu(); toast('Benchmark stopped: the game was in the background.'); } // nothing is drawn meanwhile
     music.suspended = document.hidden;
   });
 }

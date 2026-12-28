@@ -80,6 +80,9 @@ await connect();
 await until('main menu', () => js(`!!document.querySelector('#menu .start')`), 120000);
 console.log('web view:', await js('navigator.userAgent.match(/Chrome\\/\\d+/)[0]'), 'screen:', await js('`${innerWidth}×${innerHeight} @${devicePixelRatio}`'), 'game version:', await js('megacityAndroid.version()'));
 assert.ok(await js(`document.documentElement.classList.contains('mobile')`), 'plays as the mobile version');
+const system = JSON.parse(await js('megacityAndroid.system()'));
+console.log('benchmark system info:', JSON.stringify(system));
+assert.ok(system.cpu && system.cores > 0 && system.ramGb > 0 && system.os.startsWith('Android '), 'the benchmark gets its system info');
 await wait(1500);
 shot('1-menu');
 
