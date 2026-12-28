@@ -20,7 +20,7 @@ function sculpt(turn = false) {
     if (!parts.has(material)) parts.set(material, { pos: [], normals: [], indices: [] });
     const { pos, normals, indices } = parts.get(material);
     const start = pos.length / 3;
-    // The game turns CityTower +90 degrees, so bake -90 here.
+    // The game turns lots 3 and 17 +90 degrees, so bake -90 here.
     const points = turn ? vertices.map(([x, y, z]) => [-z, y, x]) : vertices;
     const [a, b, c] = points;
     const [u, v, w] = b.map((n, i) => n - a[i]);
@@ -244,7 +244,7 @@ function food({ box, drum }, upgrade) {
 }
 
 async function save(name, sculptor, limits, budget, kit = null) {
-  const model = sculpt(name === 'CityTower');
+  const model = sculpt(name === 'CityTower' || name === 'CityDystopia');
   sculptor(model);
   const doc = new Document(), buffer = doc.createBuffer(), mesh = doc.createMesh(name);
   const attr = (type, array) => doc.createAccessor().setBuffer(buffer).setType(type).setArray(array);
@@ -502,3 +502,107 @@ const lots = [
 ];
 for(const [name,fn,w,h,d] of lots)
   await save(name,fn,[w,h,d],name==='CitySlim'?1200:2500);
+
+// Advertising block. Offset the screens across three roof levels so the
+// camera can see their silhouettes, even if the game adds no posters.
+function adBlock({box,face}) {
+  box(ink,0,0,0,1.70,.091,.90,.09);
+  box(steel,0,.091,0,1.61,.09,.813,.07,.94);
+  box(glass,0,.181,-.016,1.453,.202,.701,.065);
+  for (const x of [-.56,-.28,0,.28,.56]) {
+    box(ink,x,.216,.334,.21,.122,.035);
+    box(steel,x,.235,.355,.141,.069,.021);
+  }
+  box(ink,0,.383,-.016,1.564,.054,.78,.073);
+  box(glow,.216,.414,.375,.807,.039,.037);
+  const stacks=[[-.525,-.078,.392,.472,.805],[-.008,-.064,.523,.578,1.118],[.516,.035,.426,.541,.678]];
+  for(const [j,[x,z,w,d,h]] of stacks.entries()){
+    box(glass,x,.437,z,w,h-.51,d,.046);
+    for(const s of [-1,1]) {
+      box(steel,x+s*(w/2-.045),.432,z-.08,.058,h-.494,d-.09);
+      box(ink,x+s*w/2,.521,z+.023,.025,h-.624,.182);
+    }
+    box(steel,x,h-.073,z,w+.041,.055,d+.037,.044);
+    box(ink,x,h-.018,z,w,.018,d,.036);
+    box(glow,x,h,z+d*.33,w*.81,.033,.062);
+    if(j!==1) box(steel,x,h,z-.049,.209,.071,.168,.026);
+    const front=z+d/2;
+    box(ink,x,.502,front,w-.043,h-.596,.062);
+    // Each face has a different abstract, unbranded display.
+    if(j===1) {
+      for(let k=0;k<3;k++){
+        const a=x-.174+k*.116;
+        const p=[[a,.612],[a+.09,.612],[a+.181,.92],[a+.091,.92]];
+        face(k===1 ? glow : rim,p.map(([u,v])=>[u,v,front+.034]));
+      }
+    } else {
+      for(let k=0;k<4;k++) {
+        const height=(h-.614)*[.34,.83,.62,.47][k];
+        box(k===j+1 ? glow : rim,x+(k-1.5)*.069,.518,front+.034,.043,height,.017);
+      }
+    }
+  }
+  // Two vertical sign blades project above the lower decks.
+  for(const s of [-1,1]) {
+    const x=s*.698,z=s<0?.248:.313,h=s<0?.624:.492;
+    box(steel,x,.433,z,.119,h+.004,.113,.024);
+    box(ink,x,.469,z+.057,.086,h-.082,.027);
+    for(let i=0;i<3;i++) box(i===1 ? glow : rim,x,.531+i*(h-.211)/3,z+.071,.056,.073,.018);
+    box(glow,x,.437+h,z,.11,.041,.108,.023);
+  }
+}
+
+// The arcology is designed facing +Z in board space. The exporter applies
+// the inverse of lot 17's quarter turn. The four terraces rise around a
+// sunken court, with a large opening through the suspended upper deck.
+function arcology({box,face,drum}) {
+  box(ink,0,0,0,2.2,.085,1.45,.162);
+  box(steel,0,.085,0,2.091,.089,1.361,.162,.956);
+  box(glass,0,.174,0,1.956,.09,1.238,.143);
+  drum(ink,0,.264,0,.363,.041);
+  drum(steel,0,.305,0,.262,.064,.7);
+  drum(glow,0,.369,0,.125,.024);
+  for(const s of [-1,1]) {
+    for(const f of [-1,1]){
+      const x=s*.725,z=f*.366;
+      box(glass,x,.264,z,.48,.455,.493,.081,.84);
+      box(steel,x+s*.16,.227,z,.088,.535,.232,.021);
+      for(let i=0;i<3;i++){
+        const y=.326+i*.123;
+        box(ink,x,y,z+f*(.237-i*.011),.345,.065,.028);
+        box(i===1 && f>0 ? glow : steel,x+s*.068,y+.01,z+f*(.253-i*.011),.116,.042,.022);
+      }
+    }
+    box(ink,s*.733,.699,0,.504,.088,1.154,.071);
+    box(steel,s*.725,.787,0,.543,.089,1.204,.095,.898);
+    box(glass,s*.724,.876,-.081,.383,.172,.685,.055);
+    box(ink,s*.724,1.048,-.081,.429,.054,.742,.063);
+    box(glow,s*.78,1.102,-.081,.067,.033,.604);
+    box(steel,s*.66,1.102,-.232,.105,.068,.207);
+    box(glass,s*.457,.264,0,.154,.468,.282,.04);
+  }
+  // Bevelled open rectangle, including the inner faces seen from above.
+  function rimDeck(m,y,h,x,z,cut,border){
+    const loop=(a,b,k)=>[[-a,k-b],[-a,b-k],[k-a,b],[a-k,b],[a,b-k],[a,k-b],[a-k,-b],[k-a,-b]];
+    const outer=loop(x,z,cut),inner=loop(x-border,z-border,cut*.6);
+    const row=i=>[outer[i],outer[i],inner[i],inner[i]].map(([u,v],j)=>[u,y+(j===1||j===2?h:0),v]);
+    for(let i=0;i<8;i++){
+      const a=row(i),b=row((i+1)%8);
+      for(let j=0;j<4;j++) {
+        const k=(j+1)%4;
+        face(m,[a[j],b[j],b[k],a[k]]);
+      }
+    }
+  }
+  rimDeck(ink,.583,.08,.725,.557,.135,.223);
+  rimDeck(steel,.663,.074,.701,.546,.116,.216);
+  rimDeck(glass,.737,.045,.62,.523,.098,.155);
+  for(const s of [-1,1]) {
+    box(glow,0,.782,s*.46,.734,.033,.056);
+    box(steel,0,.264,s*.469,.253,.319,.126);
+    for(const x of [-.27,.27]) box(ink,x,.264,s*.463,.068,.319,.098);
+  }
+}
+
+await save('CityCyberpunk',adBlock,[1.70,1.17,.90],6000);
+await save('CityDystopia',arcology,[1.45,1.18,2.20],6000);
