@@ -1,0 +1,46 @@
+# The Android app (mobile version)
+
+`android/` is a small app: a full-screen web view (`MainActivity.java`) around the same game files as
+the desktop app, which are copied into the APK. It works offline; online games use the network.
+
+The page knows it runs in the app by `window.megacityAndroid` and then plays as the **mobile
+version** (`src/platform.js`, `isMobile`). `npm run serve` and http://127.0.0.1:8765/?mobile=1 shows the
+same thing in a browser on a PC.
+
+## What is different from the PC version
+
+- **No plaza city.** Buildings, streets, cars and set pieces are neither drawn nor loaded, and their
+  models aren't in the APK (`BOARD_FILES` / `CITY_FILES` in `src/local/models.js`, `copyGame` in
+  `android/app/build.gradle`). The property networks (trucks, drones, monorails, data), apartments,
+  commercial buildings and the players' bots stay. The bots' idle breathing is off.
+- **Tap a square** (any of the 40) for its stat card, with an ✕ to close it (`src/local/square-card.js`).
+  When the player can do something with the square, the card has a button for it, so a stray tap never
+  buys or sells. The game's own info cards get an ✕ too.
+- **Layout:** upright the board is on top and the panel below; lying down the panel is on the right.
+- **Settings** start at Medium quality and 30 FPS, and leave out window modes, keys, the benchmark
+  and Streamer Mode.
+- **Back** closes what is on top, then leaves the game for the menu (`megacityBack` in `app.js`).
+  Leaving the app autosaves and pauses the music.
+
+## Building
+
+Needs JDK 17+ and the Android SDK (Android Studio has both; it can open the `android` folder).
+
+```
+cd android
+./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease    # signed if MEGACITY_KEYSTORE and MEGACITY_KEYSTORE_PASSWORD are set
+```
+
+GitHub builds it too: **Actions → Build Android app**, then Artifacts on the run's page. That run also
+installs the app on an emulator and plays a little (`tools/android/smoke-test.mjs`).
+
+**Version:** online games need the same version on every device, so the APK takes the number of the
+newest `v*` release tag (or `-PgameVersion=0.1.36`). Build a new APK after each PC release.
+
+**Signing:** Android only installs an update over the game if it has the same signature, so always use
+the same keystore (alias `megacity`). It must never be committed: this repository is public. For
+signed builds on GitHub, store it as the secrets `ANDROID_KEYSTORE` (base64) and
+`ANDROID_KEYSTORE_PASSWORD`.
+
+Needs Android 8 or newer with an up-to-date Android System WebView.

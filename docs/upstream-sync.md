@@ -65,6 +65,12 @@ card rows in `card.js` and the inner-ring view `src/local/commercial-view.js`. U
 fees, takeovers, selling, trading or net worth must keep the building in them (fee: the tier bonus
 × `comMult`; prices: + the building's cost). See docs/commercial-buildings.md.
 
+## The mobile version is standalone
+
+For the Android app (docs/android.md) the synced files have small local hooks to keep: `closable`
+and `html` in `games/megacity/card.js`, `closableCards` and `cardHtml` in `renderer.js`, the `touch`
+wording in `rules.js` (write new control hints for touch too), and `touch=1` in `showcase/`.
+
 ## Player pawns are standalone
 
 The pawn model in `games/megacity/renderer.js` (`makePawn`, and the pawn parts of `glow`) is the

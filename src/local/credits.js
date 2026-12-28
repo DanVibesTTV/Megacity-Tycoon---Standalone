@@ -223,6 +223,8 @@ const SOFTWARE = [
   { name: 'Electron', url: 'https://www.electronjs.org/', license: 'MIT', by: 'OpenJS Foundation and Electron contributors' },
 ];
 
+import { android } from '../platform.js';
+
 let box = null;
 let onClose = null;
 
@@ -245,6 +247,7 @@ function el() {
 function openLink(url) {
   const desktop = window.megacityDesktop;
   if (desktop?.openExternal) return desktop.openExternal(url);
+  if (android) return android.openExternal(url);
   window.open(url, '_blank', 'noopener');
 }
 

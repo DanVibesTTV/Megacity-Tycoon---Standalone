@@ -56,7 +56,7 @@ function tradeText(R) {
   if (!where) return ['Trading is off in this mode.'];
   return [
     `You can offer a trade ${where}.`,
-    `A trade swaps **one of your properties for one of theirs**, with optional cash on top. The rival accepts or declines${R.local ? ' (a human rival takes the mouse to answer)' : ''}.`,
+    `A trade swaps **one of your properties for one of theirs**, with optional cash on top. The rival accepts or declines${R.touch ? ' (a human rival answers in the panel)' : R.local ? ' (a human rival takes the mouse to answer)' : ''}.`,
     'Properties in a district with apartments cannot be traded.',
     ...(!R.tradeCompletes ? ['A trade may not hand anyone the 4th property of a district.'] : []),
   ];
@@ -80,14 +80,26 @@ export function rulebook(rules = {}) {
     },
     {
       id: 'turn', title: 'Your turn',
-      text: [R.local ? '**Click Roll** (or press Space) to roll two dice and move clockwise. Doubles let you roll again; a **third double** in a row sends you to Detention Grid.'
+      text: [R.touch ? '**Tap Roll** to roll two dice and move clockwise. Doubles let you roll again; a **third double** in a row sends you to Detention Grid.'
+          : R.local ? '**Click Roll** (or press Space) to roll two dice and move clockwise. Doubles let you roll again; a **third double** in a row sends you to Detention Grid.'
           : '**Roll two dice** and move clockwise. Doubles let you roll again; a **third double** in a row sends you to Detention Grid.',
         'Land on an **unowned property** to buy it at its price, or pass.',
         'Land on a **rival\'s property** and you pay them its fee.',
         'Afterwards you get a **build phase**: build, upgrade, sell or trade, then end your turn.'],
       focus: { squares: [0] },
     },
-    ...(R.local ? [{
+    // touch (standalone): the mobile version's controls.
+    ...(R.touch ? [{
+      id: 'controls', title: 'Playing by touch',
+      text: [
+        'Everyone plays on this device: hand it over on each turn. The **panel** shows the players, whose turn it is and their choices.',
+        '**Tap any square** to open its stat card: price, fees, owner, apartments and tiers. Tap the **✕** to close it.',
+        'When you can do something with a square (buy it, build on it, sell it), its card has a **button** for that. The same choices are in the panel.',
+        '**Save** keeps the game for later, **⚙** opens the settings, **?** opens these rules. The game also saves itself when you leave the app.',
+        'Once **only bots are left** (every human is bankrupt), the rest of the game is simulated in a moment. Tap **Watch instead** to see the bots play it out.',
+      ],
+      focus: { all: true },
+    }] : R.local ? [{
       id: 'controls', title: 'Playing with the mouse',
       text: [
         'Everyone plays at this screen and takes the mouse on their turn. The **side panel** on the right shows the players, whose turn it is and their choices.',

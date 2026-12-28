@@ -92,7 +92,8 @@ const DECKS = {
   council: { name: 'City Council', icon: 'council', color: '#22d3ee' },
 };
 
-export function createCards(stage, { colors, names }) {
+// closable (standalone, mobile version): the card gets an ✕ that closes it.
+export function createCards(stage, { colors, names, closable = false }) {
   if (!document.getElementById('mc-card-css')) {
     const st = document.createElement('style');
     st.id = 'mc-card-css';
@@ -119,7 +120,8 @@ export function createCards(stage, { colors, names }) {
   function show(html, { accent, player, decision = null }) {
     clearTimeout(hideTimer);
     finish();
-    el.innerHTML = `<div class="box">${html}</div>`;
+    el.innerHTML = `<div class="box">${closable ? '<button class="x" aria-label="Close">✕</button>' : ''}${html}</div>`;
+    if (closable) el.querySelector('.x').onclick = () => hide();
     el.style.setProperty('--d', accent);
     el.style.setProperty('--p', player ?? '#ffd36b');
     place();
@@ -252,6 +254,8 @@ export function createCards(stage, { colors, names }) {
   const EVERYONE = new Set(['stimulus', 'audit', 'zoning', 'merger', 'boom']);
 
   return {
+    // Standalone: the card of property sq as it is now, for the mobile version's square card.
+    html: (sq, game) => property({ sq, g: game.state.owner[sq], state: game.state, rules: game.rules, mode: 'info' }),
     // A buy or takeover decision opens the card for that square.
     decision(d, game) {
       const state = game.state;

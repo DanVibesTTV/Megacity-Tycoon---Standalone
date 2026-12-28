@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const gameId = /^[a-z0-9-]+$/.test(params.get('game') ?? '') ? params.get('game') : 'megacity';
 const embedded = params.get('embed') === '1';
+const touch = params.get('touch') === '1'; // standalone, mobile version: touch wording, page by page
 document.body.classList.toggle('embedded', embedded);
 // Embedded: ask the game to close the rules (it removes the frame).
 function closeEmbed() { if (embedded) window.parent.postMessage({ type: 'megacity:rules-close' }, '*'); }
@@ -74,16 +75,17 @@ if (embedded) {
   $('btn-present').title = 'Go through the rules one page at a time (P)';
   $('cap-prev').textContent = '◀ Back';
   $('cap-next').textContent = 'Next ▶';
-  $('cap-exit').textContent = 'Show all (Esc)';
+  $('cap-exit').textContent = touch ? '✕ Close' : 'Show all (Esc)';
+  document.body.classList.toggle('touch', touch);
   $('btn-close').title = 'Back to the game (Esc)';
 }
 $('btn-close').onclick = () => closeEmbed();
 $('cap-prev').onclick = () => step(-1);
 $('cap-next').onclick = () => step(1);
-$('cap-exit').onclick = () => togglePresent(false);
+$('cap-exit').onclick = () => (touch && embedded ? closeEmbed() : togglePresent(false));
 
 function load() {
-  game = adapter.build(state.mode.rules ?? {});
+  game = adapter.build({ ...state.mode.rules, ...(touch && { touch }) });
   board?.setGame(game);
   renderChapters();
   renderLegend();
@@ -194,11 +196,12 @@ function togglePresent(on = !document.body.classList.contains('present')) {
 }
 
 // ── board ──
-game = adapter.build(state.mode.rules ?? {});
+game = adapter.build({ ...state.mode.rules, ...(touch && { touch }) });
 board = new BoardView($('board'), game, {
   // presenter view: keep the board clear of the caption
   insets: () => (document.body.classList.contains('present') && !document.body.classList.contains('clean') && !$('caption').hidden
-    ? { top: 0, bottom: $('caption').offsetHeight + 40 } : { top: 0, bottom: 0 }),
+    ? (touch && innerWidth > innerHeight ? { right: $('caption').offsetWidth + 10 } // lying down: the text is beside the board
+      : { top: 0, bottom: $('caption').offsetHeight + 40 }) : { top: 0, bottom: 0 }),
 });
 board.onHover = (e) => board.hit(e, state.pick);
 board.onPick = (e) => {

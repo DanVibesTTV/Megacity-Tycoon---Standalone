@@ -26,8 +26,9 @@
 
 import {
   WINDOW_MODES, UI_SCALES, FPS_CAPS, GRAPHICS_QUALITIES, DEFAULT_SETTINGS, TRAFFIC_SPEED, sanitizeSettings,
-  resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor,
+  resolutionsFor, effectiveResolution, renderPixelRatio, uiScaleFor as pcUiScaleFor, touchUiScaleFor, MOBILE_DEFAULTS, MOBILE_MAX_PIXEL_RATIO,
 } from './display.js';
+import { isMobile } from '../platform.js';
 import { describeUpdate } from './updates.js';
 import { hasFeedbackForm, openFeedback } from '../feedback.js';
 import { FpsMeter } from './fps-meter.js';
@@ -40,6 +41,8 @@ import {
 
 const STORE_KEY = 'megacity.display.v1';
 const REVERT_SECONDS = 15;
+const uiScaleFor = isMobile ? touchUiScaleFor : pcUiScaleFor;
+const DEFAULTS = isMobile ? MOBILE_DEFAULTS : DEFAULT_SETTINGS;
 const desktop = typeof window !== 'undefined' ? window.megacityDesktop ?? null : null;
 
 let state = null; // { settings, screen, resolution, resolutions, platform }
@@ -71,7 +74,7 @@ async function load() {
   if (desktop) return desktop.getSettings();
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { /* blocked or corrupt */ }
-  const s = sanitizeSettings(raw);
+  const s = sanitizeSettings(raw, DEFAULTS);
   if (!raw) s.windowMode = 'windowed'; // a browser tab starts as it is
   return browserState(s);
 }
@@ -79,8 +82,8 @@ async function load() {
 async function save(settings) {
   if (desktop) return desktop.setSettings(settings);
   try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* full or blocked */ }
-  const next = browserState(sanitizeSettings(settings));
-  await browserWindowMode(next.settings.windowMode);
+  const next = browserState(sanitizeSettings(settings, DEFAULTS));
+  if (!isMobile) await browserWindowMode(next.settings.windowMode); // the app is always full screen
   return next;
 }
 
@@ -103,7 +106,7 @@ function apply() {
   if (stage) {
     stage.setFpsCap?.(state.settings.fpsCap);
     stage.setPixelRatioRule?.(() => {
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? MOBILE_MAX_PIXEL_RATIO : Infinity);
       // Windowed desktop app: the window already is the chosen size, so render it 1:1.
       if (!state.resolution || (desktop && state.settings.windowMode === 'windowed')) return dpr;
       return renderPixelRatio(state.resolution, window.innerWidth, window.innerHeight);
@@ -177,8 +180,9 @@ export async function mountSettings({ button = true, hotkeys = true } = {}) {
 }
 
 export function attachStage(s) { stage = s; apply(); }
-export function getSettings() { return state ? { ...state.settings } : { ...DEFAULT_SETTINGS }; }
+export function getSettings() { return state ? { ...state.settings } : { ...DEFAULTS }; }
 export function onSettingsChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export const settingsOpen = () => !!root;
 export const isDesktopApp = () => !!desktop;
 // fn(now, renderMs) for every frame the 3D stage draws (the benchmark). Returns a stop function.
 export const onStageFrame = (fn) => fps.onFrame(fn);
@@ -194,7 +198,7 @@ const TABS = [
   { id: 'audio', name: 'Audio' },
   { id: 'game', name: 'Game' },
   { id: 'streamer', name: 'Streamer Mode' },
-];
+].filter((t) => !isMobile || t.id !== 'streamer'); // Streamer Mode is the desktop app's
 let tab = 'display';
 
 // tabId: open on that tab ('display', 'graphics', 'audio', 'game', 'streamer'); otherwise the last one used.
@@ -274,7 +278,7 @@ function render() {
   const tabs = TABS;
   if (!tabs.some((t) => t.id === tab)) tab = tabs[0].id;
   const panes = {
-    display: `
+    display: `${isMobile ? '' : `
         <div class="settings-row"><span>Window mode</span>
           <div class="settings-modes" role="radiogroup" aria-label="Window mode">
             ${modes.map((m) => `<button role="radio" aria-checked="${draft.windowMode === m.id}" class="settings-mode${draft.windowMode === m.id ? ' on' : ''}" data-mode="${m.id}">${esc(m.name)}</button>`).join('')}
@@ -284,7 +288,7 @@ function render() {
         <label class="settings-row"><span>${desktop && draft.windowMode === 'windowed' ? 'Resolution' : 'Render resolution'}</span>
           <select data-set="resolution">${resolutionOptions()}</select>
         </label>
-        <p class="settings-hint">${esc(resHint)}</p>
+        <p class="settings-hint">${esc(resHint)}</p>`}
         <label class="settings-row"><span>Interface size</span>
           <select data-set="uiScale">${UI_SCALES.map((v) => `<option value="${v}" ${draft.uiScale === v ? 'selected' : ''}>${v === 'auto' ? `Automatic (${Math.round(uiScaleFor('auto', innerWidth, innerHeight) * 100)}%)` : `${Math.round(v * 100)}%`}</option>`).join('')}</select>
         </label>
@@ -296,24 +300,24 @@ function render() {
         <label class="settings-row"><span>Graphics quality</span>
           <select data-quality="graphicsQuality">${GRAPHICS_QUALITIES.map((q) => `<option value="${q.id}" ${draft.graphicsQuality === q.id ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select>
         </label>
-        <p class="settings-hint">${esc(GRAPHICS_QUALITIES.find((q) => q.id === draft.graphicsQuality)?.hint ?? '')}</p>
+        <p class="settings-hint">${isMobile ? 'How much detail models keep from far away. Lower is easier on the battery.' : esc(GRAPHICS_QUALITIES.find((q) => q.id === draft.graphicsQuality)?.hint ?? '')}</p>
         <label class="settings-row settings-check"><span>FPS counter</span>
-          <span><input type="checkbox" data-instant="showFps" ${draft.showFps ? 'checked' : ''}> Show frames per second (F3)</span>
+          <span><input type="checkbox" data-instant="showFps" ${draft.showFps ? 'checked' : ''}> Show frames per second${isMobile ? '' : ' (F3)'}</span>
         </label>
         <label class="settings-row settings-check"><span>Board animations</span>
-          <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> Turn lights, street cars and the city's moving set pieces</span>
+          <span><input type="checkbox" data-instant="boardFx" ${draft.boardFx ? 'checked' : ''}> ${isMobile ? 'Turn lights around the board' : "Turn lights, street cars and the city's moving set pieces"}</span>
         </label>
         <label class="settings-row settings-check"><span>Network traffic</span>
           <span><input type="checkbox" data-instant="networkTraffic" ${draft.networkTraffic ? 'checked' : ''}> Trucks, drones, trains and data on the property networks (one per tier)</span>
         </label>
-        <p class="settings-hint">Switched off, these aren't drawn at all: fewer draw calls on slower PCs.</p>
+        <p class="settings-hint">Switched off, these aren't drawn at all: ${isMobile ? 'easier on the battery' : 'fewer draw calls on slower PCs'}.</p>
         <label class="settings-row"><span>Traffic speed</span>
           <span class="settings-volume">
             <input type="range" min="${TRAFFIC_SPEED.min}" max="${TRAFFIC_SPEED.max}" step="${TRAFFIC_SPEED.step}" value="${draft.trafficSpeed}" data-traffic="trafficSpeed" aria-label="Traffic speed" ${draft.boardFx || draft.networkTraffic ? '' : 'disabled class="muted"'}>
             <output class="settings-traffic-value">${speedLabel(draft.trafficSpeed)}</output>
           </span>
         </label>
-        ${benchmarkPaneHtml()}
+        ${isMobile ? '' : benchmarkPaneHtml()}
 `,
     audio: `
         <label class="settings-row"><span>Effects volume</span>
@@ -343,14 +347,14 @@ function render() {
       <section>
         <h3>Debug</h3>
         <label class="settings-row settings-check"><span>Debug mode</span>
-          <span><input type="checkbox" data-instant="debugMode" ${draft.debugMode ? 'checked' : ''}> Show the bots' decision log during games (F9)</span>
+          <span><input type="checkbox" data-instant="debugMode" ${draft.debugMode ? 'checked' : ''}> Show the bots' decision log during games${isMobile ? '' : ' (F9)'}</span>
         </label>
         <p class="settings-hint">What each bot picks, what it is trying to achieve, and the numbers behind it. Online, only the host sees it.</p>
-      </section>
+      </section>${isMobile ? '' : `
       <section>
         <h3>Keys</h3>
         <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen · F3 shows the FPS counter · F9 debug mode · F1 opens the rules</p>
-      </section>
+      </section>`}
 `,
     streamer: streamerPaneHtml(),
   };
@@ -532,7 +536,7 @@ async function onClick(e) {
   switch (btn.dataset.act) {
     case 'close': closeSettings(); break;
     case 'feedback': openFeedback(); break;
-    case 'defaults': draft = { ...DEFAULT_SETTINGS, windowMode: desktop ? DEFAULT_SETTINGS.windowMode : 'windowed' }; render(); break;
+    case 'defaults': draft = { ...DEFAULTS, windowMode: desktop ? DEFAULTS.windowMode : 'windowed' }; render(); break;
     case 'quit': window.dispatchEvent(new Event('megacity:before-quit')); desktop?.quit(); break;
     case 'apply': {
       const previous = { ...state.settings };

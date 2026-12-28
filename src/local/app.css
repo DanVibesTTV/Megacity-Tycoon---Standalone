@@ -224,3 +224,66 @@ span.swatch { display: inline-block; }
 #bench-overlay .bar { width: 160px; height: 4px; border-radius: 2px; background: #231c31; overflow: hidden; }
 #bench-overlay .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--neon-a), var(--neon-b)); transition: width .25s linear; }
 #bench-overlay button { font: inherit; color: inherit; cursor: pointer; background: #231c31; border: 1px solid #3a3050; border-radius: 8px; padding: 4px 12px; }
+
+/* ── Mobile version (src/platform.js): the Android app, or ?mobile=1 ──
+   Upright: board on top, panel below. Lying down: panel on the right, as on a PC but narrower.
+   --ui-scale follows the screen's short side (touchUiScaleFor in src/settings/display.js). */
+.mobile { --panel-w: calc(300px * var(--ui-scale)); --stage-h: min(100vw, 54vh); -webkit-tap-highlight-color: transparent; }
+.mobile body { user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+.mobile input { user-select: text; -webkit-user-select: text; }
+.mobile #stage { touch-action: none; }
+.mobile #tip, .mobile kbd { display: none; }
+.mobile #menu, .mobile #winner { padding: 10px; }
+.mobile .menu-card { padding: 18px 16px; }
+.mobile .menu-card h1 { font-size: 30px; padding-right: 48px; }
+.mobile .menu-card .history-btn.top { position: static; margin: 4px 0 10px; }
+.mobile .seg button { padding: 9px 10px; }
+.mobile .row-actions { flex-wrap: wrap; }
+.mobile .row-actions .primary { flex: 1 1 100%; }
+.mobile .row-actions .grow { flex: 0; }
+.mobile .pname { min-width: 0; }
+.mobile .player-row { gap: 8px; }
+.mobile .bot-opts { grid-column: 1 / 5; }
+.mobile .bot-opts select { min-width: 0; padding: 9px 8px; }
+.mobile #panel { width: 300px; padding: 10px; gap: 8px; }
+.mobile #panel nav { flex: 1; }
+.mobile #panel nav button { flex: 1; min-height: 34px; padding: 5px 6px; white-space: nowrap; }
+.mobile #players li { padding: 4px 8px; }
+.mobile #players .sub { padding-left: 0; margin-top: 0; }
+.mobile #decision { padding: 9px 10px; min-height: 0; flex: 0 1 auto; }
+.mobile .prompt { margin: 4px 0 6px; }
+.mobile .hint { margin-bottom: 6px; }
+.mobile .opt { min-height: 42px; }
+.mobile .opts.list { display: grid; grid-template-columns: 1fr 1fr; }
+.mobile #toast { max-width: calc(100% - 24px); width: max-content; }
+.mobile #credits, .mobile #history { padding: 8px; }
+
+@media (orientation: portrait) {
+  .mobile { --panel-w: 0px; }
+  .mobile #stage, .mobile #simulate { bottom: auto; right: 0; height: var(--stage-h); }
+  .mobile #panel { top: calc(var(--stage-h) / var(--ui-scale)); left: 0; width: auto; border-left: 0; border-top: 1px solid var(--line); }
+  .mobile .modes { grid-template-columns: 1fr; }
+  .mobile #players { grid-template-columns: 1fr 1fr; }
+  .mobile #players .sub { flex-wrap: wrap; column-gap: 8px; }
+}
+@media (orientation: landscape) {
+  .mobile #players li { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+  .mobile #players .top { min-width: 0; }
+  .mobile #players .sub { gap: 6px; flex: none; }
+  .mobile #players small { display: none; }
+  .mobile #log { display: none; }
+}
+
+/* A square's stat card (src/local/square-card.js), and the ✕ on the game's own cards. */
+.mobile .mc-card { width: min(320px, 92vw); font-size: 14px; }
+.mobile .mc-card.show { pointer-events: auto; }
+.mobile .mc-card header { padding-right: 54px; }
+.mc-card .x { position: absolute; top: 6px; right: 6px; z-index: 2; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35);
+  background: rgba(15, 12, 26, .75); color: #fff; font-size: 18px; line-height: 1; padding: 0; }
+.square-open .mc-card:not(#square-card) { visibility: hidden; }
+#square-card { z-index: 12; transition: none; }
+#square-card .box { display: flex; flex-direction: column; max-height: var(--max-h); }
+#square-card .scroll { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+#square-card .effect p { margin: 0 0 .7em; }
+#square-card .acts { flex: none; display: grid; gap: 6px; padding: 8px 12px 12px; }
+#square-card .acts button { min-height: 44px; border-radius: 10px; border: 1px solid var(--d); background: color-mix(in srgb, var(--d) 28%, #15101f); font-weight: 700; }
