@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { sourceFiles, specFor, checkModel } from '../tools/models/model-spec.mjs';
+import { FOLDERS, sourceFiles, specFor, checkModel } from '../tools/models/model-spec.mjs';
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const BUILT = { plaza: 'city-plaza.glb', commercial: 'commercial.glb' };
@@ -30,4 +30,20 @@ test('the check reports a model that is too big, badly named or missing its glow
   const problems = checkModel('CitySlim', doc).join('; ');
   assert.match(problems, /along x/);
   assert.match(problems, /no PLAYER_GLOW/);
+});
+
+test('monorail and street models have rules of their own', async () => {
+  assert.deepEqual(FOLDERS, ['plaza', 'commercial', 'monorail', 'street']);
+  for (const n of ['Train', 'TrackBeam', 'TrackCurve', 'TrackPillar']) assert.equal(specFor(n).folder, 'monorail');
+  for (const n of ['StreetLight', 'PathLight', 'Truck', 'Walker']) assert.equal(specFor(n).folder, 'street');
+  for (const folder of ['monorail', 'street']) for (const { name, file } of sourceFiles(folder)) {
+    assert.equal(specFor(name)?.folder, folder, name);
+    assert.deepEqual(checkModel(name, await io.read(file)), [], name);
+  }
+  // a building is no beam: wrong frame, and it doesn't reach the beam's ends
+  const doc = await io.read(sourceFiles('commercial')[0].file);
+  doc.getRoot().listScenes()[0].listChildren()[0].setName('TrackBeam').setExtras({ kind: 'TrackBeam' });
+  const problems = checkModel('TrackBeam', doc).join('; ');
+  assert.match(problems, /y from .* must stay in/);
+  assert.match(problems, /z must reach from/);
 });

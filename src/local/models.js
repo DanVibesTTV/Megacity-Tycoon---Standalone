@@ -426,17 +426,22 @@ function createLibrary(gltf) {
   const trainSrc = part(gltf.aerotrain, 'Train');
   const beamSrc = part(gltf.aerotrain, 'TrackBeam');
   const pillarSrc = part(gltf.aerotrain, 'TrackPillar');
+  // Only the original monorail (models-src/monorail/) has a curve piece of its own. Its train faces +Z.
+  const curveSrc = part(gltf.aerotrain, 'TrackCurve');
 
+  // The original models (models-src/, marked with their kind) glow like the plaza's: brighter, and
+  // some players' colours clip into another's.
   function vehicle(type, color) {
     if (type === 'food') {
-      const { obj } = tinted(truckSrc, color, GLOW.truck);
+      const { obj } = truckSrc.userData.kind ? tinted(truckSrc, color, GLOW.city, { baseTint: 0 }) : tinted(truckSrc, color, GLOW.truck);
       obj.position.set(0, 0, 0);
       return wrap(obj);
     }
     if (type === 'transit') {
-      const { obj } = tinted(trainSrc, color, GLOW.train, { baseTint: 1 }); // silver body, the stripe along the top glows
+      const { obj } = curveSrc ? tinted(trainSrc, color, GLOW.city, { baseTint: 0 })
+        : tinted(trainSrc, color, GLOW.train, { baseTint: 1 }); // silver body, the stripe along the top glows
       obj.position.set(0, 0, 0);
-      obj.rotation.y = Math.PI; // the model's nose points −Z (fan at +Z): turn it so the fan trails
+      if (!curveSrc) obj.rotation.y = Math.PI; // the Aérotrain's nose points −Z (fan at +Z): turn it so the fan trails
       const g = wrap(obj);
       g.add(highBeams(color));
       return g;
@@ -516,17 +521,27 @@ function createLibrary(gltf) {
   // Model +Z along `dir` (x/z), at `pos`.
   const facing = (pos, dir) => new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(dir.x, dir.z)), new THREE.Vector3(1, 1, 1));
 
-  // The beam's meshes, finely split along their length, so they can bend.
+  // The curve piece's meshes (45°, radius 1.3, its middle on +X like bentBeam's).
+  let curveParts = null;
+  function curveMeshes() {
+    if (curveParts) return curveParts;
+    curveSrc.updateMatrixWorld(true);
+    curveParts = [];
+    curveSrc.traverse((o) => { if (o.isMesh) curveParts.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), material: o.material }); });
+    return curveParts;
+  }
+
+  // The beam's meshes, finely split along their length, so they can bend (without a curve piece).
   let beamParts = null;
   function beamMeshes() {
     if (beamParts) return beamParts;
     beamSrc.updateMatrixWorld(true);
     beamParts = [];
-    const fine = new TessellateModifier(beamLen / 16, 8);
+    const fine = curveSrc ? null : new TessellateModifier(beamLen / 16, 8);
     beamSrc.traverse((o) => {
       if (!o.isMesh) return;
       const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
-      beamParts.push({ geo, fine: fine.modify(geo), material: o.material });
+      beamParts.push({ geo, fine: fine?.modify(geo), material: o.material });
     });
     return beamParts;
   }
@@ -580,7 +595,7 @@ function createLibrary(gltf) {
         arcs.push({ radius, span, matrix: m });
         const c = new THREE.Vector3(center.x + radius * Math.cos(mid), y, center.z + radius * Math.sin(mid));
         const dir = new THREE.Vector3(-Math.sin(mid), 0, Math.cos(mid));
-        pillars.push(facing(c, dir).multiply(pillarStretch(y, 0.5)));
+        pillars.push(facing(c, dir).multiply(pillarStretch(y, curveSrc ? 1 : 0.5)));
       }
     }
     const lit = (mat) => {
@@ -602,6 +617,7 @@ function createLibrary(gltf) {
     if (beamSrc) {
       for (const p of beamMeshes()) {
         instanced(p.geo, p.material, straight);
+        if (curveSrc) continue;
         // all curves share radius and span here, so one bent copy serves every corner
         const kinds = new Map();
         for (const a of arcs) {
@@ -612,6 +628,7 @@ function createLibrary(gltf) {
         for (const k of kinds.values()) instanced(k.geo, p.material, k.mats);
       }
     }
+    if (curveSrc) for (const p of curveMeshes()) instanced(p.geo, p.material, arcs.map((a) => a.matrix));
     if (pillarSrc) {
       pillarSrc.updateMatrixWorld(true);
       pillarSrc.traverse((o) => { if (o.isMesh) instanced(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material, pillars); });

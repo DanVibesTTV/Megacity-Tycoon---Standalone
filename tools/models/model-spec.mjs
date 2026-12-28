@@ -1,4 +1,4 @@
-// What the original city models (models-src/plaza/, models-src/commercial/) must meet to work in
+// What the original models (models-src/: plaza, commercial, monorail, street) must meet to work in
 // the game: names, sizes, budgets, materials. The build (build-models.mjs) refuses a model that
 // doesn't, and it can be run on its own:
 //
@@ -30,20 +30,39 @@ const LANDMARKS = {
   CityCyberpunk: { size: [1.7, 1.17, 0.9], tris: 6000, big: true },
   CityDystopia: { size: [1.45, 1.18, 2.2], tris: 6000, big: true },
 };
+// The monorail pieces share a frame of their own: y = 0 is the top of the beam, x = 0 its centre
+// line; the curve is a 45° arc of radius 1.3 round the origin with its middle on +X. box: [min, max].
+const ARC = { r: 1.3, half: Math.PI / 8, w: 0.067 };
+const MONORAIL = {
+  Train: { box: [[-0.065, -0.042, -0.512], [0.065, 0.126, 0.512]], tris: 1500, glow: 'PLAYER_GLOW' },
+  TrackBeam: { box: [[-0.067, -0.081, -0.6275], [0.067, 0, 0.6275]], full: [2], tris: 100, materials: 3 },
+  TrackCurve: { box: [[(ARC.r - ARC.w) * Math.cos(ARC.half), -0.081, -(ARC.r + ARC.w) * Math.sin(ARC.half)],
+    [ARC.r + ARC.w, 0, (ARC.r + ARC.w) * Math.sin(ARC.half)]], full: [2], tris: 300, materials: 3 },
+  TrackPillar: { box: [[-0.046, -0.822, -0.2], [0.046, -0.07, 0.2]], full: [1], tris: 60, materials: 3 },
+};
+const STREET = {
+  StreetLight: { size: [0.03, 0.19, 0.072], tris: 40, materials: 2 },
+  PathLight: { size: [0.006, 0.03, 0.006], tris: 12, materials: 2 },
+  Truck: { size: [0.25, 0.271, 0.62], tris: 800, glow: 'PLAYER_GLOW' },
+  Walker: { size: [0.61, 0.32, 0.24], tris: 600, materials: 4 },
+};
 const KIT_TRIS = { ground: 150, wall: 120, corner: 60, roof: 20, trim: 40, top: 200 };
 const COMMERCIAL = /^Com(Food|Cyber|Data|Transit)([12])$/;
 
 // The rules for a model by its name, or null for a name the game doesn't know.
 export function specFor(name) {
-  if (LANDMARKS[name]) return { ...LANDMARKS[name], folder: 'plaza', extras: { kind: name } };
+  if (MONORAIL[name]) return { ...MONORAIL[name], folder: 'monorail', extras: { kind: name } };
+  if (STREET[name]) return { ...STREET[name], folder: 'street', extras: { kind: name } };
+  if (LANDMARKS[name]) return { glow: 'PLAYER_GLOW', ...LANDMARKS[name], folder: 'plaza', extras: { kind: name } };
   const role = name.match(/^Kit_([a-z]+)_\d+$/)?.[1];
   if (KIT_TRIS[role]) return { tris: KIT_TRIS[role], folder: 'plaza', kit: true, extras: { role, cell: 0.24 } };
   const level = name.match(COMMERCIAL)?.[2];
-  if (level) return { size: [0.5, level === '1' ? 0.4 : 0.6, 0.5], tris: level === '1' ? 1500 : 2000, folder: 'commercial', extras: { kind: name } };
+  if (level) return { glow: 'PLAYER_GLOW', size: [0.5, level === '1' ? 0.4 : 0.6, 0.5], tris: level === '1' ? 1500 : 2000, folder: 'commercial', extras: { kind: name } };
   return null;
 }
 
-export const sourceFiles = (folder) => fs.readdirSync(path.join(ROOT, folder)).filter((f) => f.endsWith('.glb')).sort()
+export const FOLDERS = ['plaza', 'commercial', 'monorail', 'street'];
+export const sourceFiles = (folder) => (fs.existsSync(path.join(ROOT, folder)) ? fs.readdirSync(path.join(ROOT, folder)) : []).filter((f) => f.endsWith('.glb')).sort()
   .map((f) => ({ name: path.basename(f, '.glb'), file: path.join(ROOT, folder, f) }));
 
 // What is wrong with a model: a list of sentences, empty when it is fine.
@@ -72,10 +91,11 @@ export function checkModel(name, doc) {
     }
   });
   if (total > spec.tris) out.push(`${total} triangles, at most ${spec.tris}`);
-  if (perMaterial.size > MAX_MATERIALS) out.push(`${perMaterial.size} materials, at most ${MAX_MATERIALS}`);
+  const maxMaterials = spec.materials ?? MAX_MATERIALS;
+  if (perMaterial.size > maxMaterials) out.push(`${perMaterial.size} materials, at most ${maxMaterials}`);
   if (!spec.big) for (const [m, t] of perMaterial) if (t >= MAX_MESH) out.push(`${t} triangles in ${m}, keep it under ${MAX_MESH}`);
   const glow = root.listMaterials().find((m) => m.getName() === 'PLAYER_GLOW');
-  if (!spec.kit && !glow) out.push('no PLAYER_GLOW material');
+  if (spec.glow && !glow) out.push('no PLAYER_GLOW material');
   if (glow && glow.getEmissiveFactor().some((v) => v !== 1)) out.push('PLAYER_GLOW needs white emission');
   const { min, max } = getBounds(node);
   const eps = 0.002;
@@ -84,12 +104,20 @@ export function checkModel(name, doc) {
     if (Math.abs(min[1]) > eps) out.push('must stand on y = 0');
     for (const i of [0, 2]) if (Math.abs(min[i] + max[i]) > 2 * eps) out.push(`not centred on ${'xyz'[i]}`);
   }
+  if (spec.box) {
+    const [lo, hi] = spec.box;
+    for (const i of [0, 1, 2]) {
+      if (min[i] < lo[i] - eps || max[i] > hi[i] + eps) out.push(`${'xyz'[i]} from ${min[i].toFixed(3)} to ${max[i].toFixed(3)}, must stay in ${lo[i].toFixed(3)} … ${hi[i].toFixed(3)}`);
+      // pieces that join, or stand on the floor, fill their length exactly
+      else if (spec.full?.includes(i) && (min[i] > lo[i] + eps || max[i] < hi[i] - eps)) out.push(`${'xyz'[i]} must reach from ${lo[i].toFixed(3)} to ${hi[i].toFixed(3)}`);
+    }
+  }
   return out;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
-  for (const folder of ['plaza', 'commercial']) for (const { name, file } of sourceFiles(folder)) {
+  for (const folder of FOLDERS) for (const { name, file } of sourceFiles(folder)) {
     const problems = checkModel(name, await io.read(file));
     if (specFor(name) && specFor(name).folder !== folder) problems.push(`belongs in models-src/${specFor(name).folder}/`);
     console.log(problems.length ? `✗ ${name}: ${problems.join('; ')}` : `✓ ${name}`);

@@ -29,7 +29,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../../assets/models');
 const SRC = process.argv[2];
 // These need no pack: they use assets/models and models-src.
-const NO_PACK = ['lowcars', 'apartments', 'plaza', 'commercial'];
+const NO_PACK = ['lowcars', 'apartments', 'plaza', 'commercial', 'monorail', 'street'];
 if (!process.argv[3]?.split(',').every((j) => NO_PACK.includes(j)) && (!SRC || !fs.existsSync(SRC))) {
   console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
   process.exit(1);
@@ -452,16 +452,18 @@ async function buildApartments() {
   await finish(doc, 'apartments.glb', { ratio: 1, joinMeshes: true });
 }
 
-// The original city models (models-src/plaza/ → city-plaza.glb: landmarks and tower kit;
-// models-src/commercial/ → commercial.glb: commercial buildings). One file per model, already at
+// The original models (models-src/plaza/ → city-plaza.glb: landmarks and tower kit;
+// models-src/commercial/ → commercial.glb: commercial buildings; models-src/monorail/ → monorail.glb;
+// models-src/street/ → a file each, in place of the pack's). One file per model, already at
 // board scale and checked against tools/models/model-spec.mjs. The geometry is taken as it is, only
 // put together in one file with one copy of each material. Needs no asset pack.
-async function buildSources(folder, out) {
+async function buildSources(folder, out, only = null) {
   const doc = new Document();
   doc.createBuffer();
   const target = doc.createScene(folder);
   doc.getRoot().setDefaultScene(target);
   for (const { name, file } of sourceFiles(folder)) {
+    if (only && name !== only) continue;
     const src = await io.read(file);
     const problems = checkModel(name, src);
     if (problems.length) throw new Error(`${name}: ${problems.join('; ')}`);
@@ -477,7 +479,15 @@ async function buildSources(folder, out) {
   for (const a of doc.getRoot().listAccessors()) a.setBuffer(buffer);
   for (const b of others) b.dispose();
   for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'PLAYER_GLOW') m.setExtras({ playerGlow: true });
+  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'TRACK_LIGHT') m.setExtras({ trackLight: true });
+  // the game stretches the beam from its length to the board's sides (1.255 × 6 per side)
+  for (const n of target.listChildren()) if (n.getName() === 'TrackBeam') n.setExtras({ ...n.getExtras(), length: 1.255 });
   await finish(doc, out, { ratio: 1 }); // (its dedup step leaves one copy of each material)
+}
+// Street models take the place of the pack's files, so the game loads them as before.
+const STREET_OUT = { StreetLight: 'prop-streetlight.glb', PathLight: 'prop-pathlight.glb', Truck: 'cargo-truck.glb', Walker: 'veh-walker.glb' };
+async function buildStreet() {
+  for (const { name } of sourceFiles('street')) await buildSources('street', STREET_OUT[name], name);
 }
 
 // Triangles of `from`'s meshes whose centre is above `cut` move to a new node under `to`.
@@ -916,7 +926,8 @@ const only = process.argv[3]?.split(',');
 const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock,
   hongkong: buildHongKong, vehicles: buildVehicles, sets: buildSets, pump: buildPump,
   props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars,
-  plaza: () => buildSources('plaza', 'city-plaza.glb'), commercial: () => buildSources('commercial', 'commercial.glb') };
+  plaza: () => buildSources('plaza', 'city-plaza.glb'), commercial: () => buildSources('commercial', 'commercial.glb'),
+  monorail: () => buildSources('monorail', 'monorail.glb'), street: buildStreet };
 for (const k of Object.keys(PROPS)) jobs[`prop:${k}`] = () => buildProp(k);
 for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
 for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);
