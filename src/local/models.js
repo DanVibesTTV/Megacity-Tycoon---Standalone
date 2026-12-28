@@ -12,6 +12,8 @@
 //   models.track(segments, y) → Object3D: the monorail, straight beam pieces and bent corner pieces on pillars
 //   models.aptTower(n, color, seed) → Object3D: the apartment building of level n (1..4), with
 //                               userData.height / tint(color); seed (the square) picks its variant
+//   models.commercial(type, level, color) → Object3D: the commercial building of a type (food, cyber,
+//                               data, transit), level 1 or 2, at board scale | null if it has no model yet
 //   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
 //                               { cell, pieces: { role: [[{ geometry, material }], …] } }
 //   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
@@ -43,6 +45,7 @@ const BOARD_FILES = {
   drone: 'drone.glb',
   aerotrain: 'aerotrain.glb',
   apartments: 'apartments.glb',
+  commercial: 'commercial.glb',
 };
 // The plaza city. The mobile version has none, and its app leaves these files out
 // (android/app/build.gradle).
@@ -55,6 +58,7 @@ const CITY_FILES = {
   roads: 'roads.glb',
   hk: 'city-hk.glb',
   pump: 'city-pump.glb',
+  plaza: 'city-plaza.glb', // original models (models-src/plaza/): they replace the pack's where they exist
 };
 const FILES = isMobile ? BOARD_FILES : { ...BOARD_FILES, ...CITY_FILES };
 // Street life (traffic, set pieces, street furniture): loaded with the match (models.life()).
@@ -660,9 +664,19 @@ function createLibrary(gltf) {
     return g;
   }
 
-  // ── BuildSnap kit: each piece as its geometries (piece-local, board units) and materials ──
+  // ── commercial buildings: one model per type and level (ComFood1 …) ──
+  function commercial(type, level, color) {
+    const src = part(gltf.commercial, `Com${type[0].toUpperCase()}${type.slice(1)}${level}`);
+    return src ? wrap(tinted(src, color, GLOW.city, { baseTint: 0 }).obj) : null;
+  }
+
+  // ── tower kit: each piece as its geometries (piece-local, board units) and materials ──
+  // The original kit (Kit_* in city-plaza.glb) once it has every role a tower needs, BuildSnap until
+  // then: the two can't be mixed, BuildSnap's corners belong to its deeper balconies.
   const snapKit = gltf.snap ? { cell: 0.24, pieces: {} } : null; // null: no plaza city (mobile version)
-  for (const piece of gltf.snap?.scene.children ?? []) {
+  const kitPieces = (gltf.plaza?.scene.children ?? []).filter((n) => n.userData.role);
+  const kitComplete = ['ground', 'wall', 'corner', 'roof', 'trim'].every((r) => kitPieces.some((n) => n.userData.role === r));
+  for (const piece of kitComplete ? kitPieces : gltf.snap?.scene.children ?? []) {
     const { role, cell } = piece.userData;
     if (!role) continue;
     snapKit.cell = cell ?? snapKit.cell;
@@ -686,13 +700,14 @@ function createLibrary(gltf) {
 
   // ── Futuristic City landmarks (plaza) ──
   const landmarks = {};
-  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump].filter(Boolean)) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
+  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump, gltf.plaza].filter(Boolean)) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n; // (the last file wins: plaza)
   // Their daylight concrete is near white: darker for the night-time plaza (lit parts stay bright).
   // The Futuristic City sets are lit for day; the dystopian and cyberpunk blocks are already dark.
   // The Hong Kong blocks' worn concrete goes darker still, so their glowing windows and signs carry them.
   const DIM = { CityDystopia: 1, CityCyberpunk: 0.75, CityPump: 0.8, HK1: 0.35, HK2: 0.35, HK3: 0.35, HK4: 0.35, HK5: 0.35, HK6: 0.35 };
   const dimmed = new Set();
-  for (const [kind, n] of Object.entries(landmarks)) n.traverse((o) => {
+  // The original models are made dark: they stay as they are.
+  for (const [kind, n] of Object.entries(landmarks)) if (n.parent !== gltf.plaza?.scene) n.traverse((o) => {
     for (const m of o.isMesh ? [o.material].flat() : []) if (!dimmed.has(m)) { m.color.multiplyScalar(DIM[kind] ?? 0.5); dimmed.add(m); }
   });
   for (const n of Object.values(landmarks)) mergeInPlace(n); // parts per material: fewer draw calls
@@ -714,7 +729,7 @@ function createLibrary(gltf) {
   gltf.roads?.scene.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (!dimmed.has(m)) { m.color.multiplyScalar(0.42); dimmed.add(m); } });
 
   return {
-    pawn, vehicle, track, aptTower, snapKit, landmark, roadKit,
+    pawn, vehicle, track, aptTower, commercial, snapKit, landmark, roadKit,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;

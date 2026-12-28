@@ -23,13 +23,14 @@ import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh, metalRough, mergeDocuments } from '@gltf-transform/functions';
 import * as THREE from '../../vendor/three/three.module.js';
 import { lowPolyCar } from './low-poly-car.mjs';
+import { sourceFiles, checkModel } from './model-spec.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../../assets/models');
 const SRC = process.argv[2];
-// `lowcars` and `apartments` need no pack: they use assets/models and models-src.
-const NO_PACK = ['lowcars', 'apartments'];
-if (!NO_PACK.includes(process.argv[3]) && (!SRC || !fs.existsSync(SRC))) {
+// These need no pack: they use assets/models and models-src.
+const NO_PACK = ['lowcars', 'apartments', 'plaza', 'commercial'];
+if (!process.argv[3]?.split(',').every((j) => NO_PACK.includes(j)) && (!SRC || !fs.existsSync(SRC))) {
   console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
   process.exit(1);
 }
@@ -449,6 +450,34 @@ async function buildApartments() {
   const dropped = ['KHR_materials_transmission', 'KHR_materials_ior', 'KHR_materials_specular', 'KHR_materials_emissive_strength', 'KHR_materials_volume'];
   for (const e of doc.getRoot().listExtensionsUsed()) if (dropped.includes(e.extensionName)) e.dispose();
   await finish(doc, 'apartments.glb', { ratio: 1, joinMeshes: true });
+}
+
+// The original city models (models-src/plaza/ → city-plaza.glb: landmarks and tower kit;
+// models-src/commercial/ → commercial.glb: commercial buildings). One file per model, already at
+// board scale and checked against tools/models/model-spec.mjs. The geometry is taken as it is, only
+// put together in one file with one copy of each material. Needs no asset pack.
+async function buildSources(folder, out) {
+  const doc = new Document();
+  doc.createBuffer();
+  const target = doc.createScene(folder);
+  doc.getRoot().setDefaultScene(target);
+  for (const { name, file } of sourceFiles(folder)) {
+    const src = await io.read(file);
+    const problems = checkModel(name, src);
+    if (problems.length) throw new Error(`${name}: ${problems.join('; ')}`);
+    const scenes = new Set(doc.getRoot().listScenes());
+    mergeDocuments(doc, src);
+    for (const sc of doc.getRoot().listScenes()) {
+      if (scenes.has(sc)) continue;
+      for (const n of sc.listChildren()) { sc.removeChild(n); target.addChild(n); }
+      sc.dispose();
+    }
+  }
+  const [buffer, ...others] = doc.getRoot().listBuffers();
+  for (const a of doc.getRoot().listAccessors()) a.setBuffer(buffer);
+  for (const b of others) b.dispose();
+  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'PLAYER_GLOW') m.setExtras({ playerGlow: true });
+  await finish(doc, out, { ratio: 1 }); // (its dedup step leaves one copy of each material)
 }
 
 // Triangles of `from`'s meshes whose centre is above `cut` move to a new node under `to`.
@@ -886,7 +915,8 @@ async function buildBillboards() {
 const only = process.argv[3]?.split(',');
 const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock,
   hongkong: buildHongKong, vehicles: buildVehicles, sets: buildSets, pump: buildPump,
-  props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars };
+  props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars,
+  plaza: () => buildSources('plaza', 'city-plaza.glb'), commercial: () => buildSources('commercial', 'commercial.glb') };
 for (const k of Object.keys(PROPS)) jobs[`prop:${k}`] = () => buildProp(k);
 for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
 for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);

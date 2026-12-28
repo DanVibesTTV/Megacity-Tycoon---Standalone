@@ -41,8 +41,10 @@ about the same as these numbers. Side effects: bots put spare cash into building
   building per square, the upgrade. The squares can also be clicked on the board.
 - The square card and the hover tip show the building and whether it's working or idle.
 - `src/local/commercial-view.js` draws the buildings in the plaza's inner ring, straight in from
-  their square, just inside the Data lane: apartment models at 0.7 scale (base + roof; upgraded:
-  base + floor + roof) on a plot in the owner's colour, grey and dark while idle.
+  their square, just inside the Data lane, on a plot in the owner's colour, grey and dark while idle.
+  Each type has its own model per level (`models-src/commercial/`, e.g. `ComFood1`, `ComFood2`; built
+  with `node tools/models/build-models.mjs - commercial`). A type without one yet borrows the apartment
+  models at 0.7 scale (base + roof; upgraded: base + floor + roof).
 - Lots and set pieces that reach that ring (`clear` in `skyline-plan.js` PLOTS and city-life.js
   PIECES: CitySlim, the 1×1 tower by HK1, HK4, HK5, the walker and the turret) make way while a
   building stands on one of their squares.

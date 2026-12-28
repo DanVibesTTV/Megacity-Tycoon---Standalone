@@ -1,8 +1,9 @@
 // Commercial buildings on the board (standalone only, rule "commercial").
 //
 // Each square's commercial building stands in the plaza's inner ring, straight in from its square,
-// just inside the innermost network lane (behind the type-tier stations). It uses the apartment
-// models, scaled down: base + roof for the base building, base + one floor + roof once upgraded.
+// just inside the innermost network lane (behind the type-tier stations). Each type has its own
+// model per level (models.commercial). A type without one yet borrows the apartment models, scaled
+// down: base + roof for the base building, base + one floor + roof once upgraded.
 // A working building has its owner's colour; an idle one (no permit, tier too low, or no owner)
 // is grey and dark.
 //
@@ -16,7 +17,7 @@ import { LANES, squareU, lanePt } from './board-networks.js';
 
 export const COM_AP = LANES.data.ap - 0.42;  // apothem of the building row (data lane ≈ 5.36); lots and set
                                              // pieces that reach this ring make way (skyline-plan.js `clear`)
-const SCALE = 0.7;                           // of an apartment module
+const SCALE = 0.7;                           // of a borrowed apartment building, and of the plot
 const IDLE = '#6d6a7c';
 const PLOT = new THREE.BoxGeometry(0.78, 0.02, 0.78);
 
@@ -59,8 +60,10 @@ export function createCommercialView(stage, { colors, models = null }) {
     const g = new THREE.Group();
     const color = b.on ? colors[b.seat] ?? '#ffffff' : IDLE;
     const floors = b.level >= 2 ? [0, 1, 3] : [0, 3];
-    // With the models: the apartment building of level 2 (base building) or 3 (upgraded).
-    const m = models?.aptTower?.(b.level + 1, color, b.sq + 40);
+    // With the models: the type's own building, or the apartment building of level 2 (base) or 3 (upgraded).
+    const own = models?.commercial?.(SQUARES[b.sq].type, Math.min(b.level, 2), color);
+    own?.scale.setScalar(1 / SCALE); // it is at board scale already
+    const m = own ?? models?.aptTower?.(b.level + 1, color, b.sq + 40);
     if (m) {
       if (!b.on) dim(m);
       g.add(m);

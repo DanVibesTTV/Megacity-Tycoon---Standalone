@@ -6,6 +6,10 @@ from `src/local/credits.js`; keep the two in step. The original licence files ar
 The apartments (`apartments.glb`) are DanVibesTTV's own models, made in Blender
 (`models-src/apartments/`, built with `node tools/models/build-models.mjs - apartments`).
 
+The original city models (`city-plaza.glb`, `commercial.glb`) are made for this game, without parts of
+the packs below (`models-src/plaza/` and `models-src/commercial/`, built with
+`node tools/models/build-models.mjs - plaza,commercial`).
+
 | Used for | Model | Author | Licence |
 | --- | --- | --- | --- |
 | Player pawns (`pawn-bot.glb`) | [FREE CHARACTER BOT BLAST R-325 BY Oscar CREATIVO](https://sketchfab.com/3d-models/free-character-bot-blast-r-325-by-oscar-creativo-7c3843d203aa4044ae38f7a74645b345) | [OSCAR CREATIVO](https://sketchfab.com/oscar_creativo) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
