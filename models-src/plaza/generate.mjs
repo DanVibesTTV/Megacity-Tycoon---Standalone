@@ -289,3 +289,82 @@ await save('Kit_corner_1', corner, [0.048, 0.045, 0.048], 60, 'corner');
 await save('Kit_roof_1', roof, [0.24, 0.022, 0.24], 20, 'roof');
 await save('Kit_trim_1', trim, [0.24, 0.05, 0.055], 40, 'trim');
 for (const n of [1, 2, 3]) await save('Kit_top_' + n, b => rooftop(b, n), [0.24, 0.16, 0.24], 200, 'top');
+
+// Commercial roofs carry both the type silhouette and the owner colour.
+// The four arms are separate solids so the clinic reads from all four sides.
+function cyber({ box }, up) {
+  const h = up ? .35 : .235;
+  box(ink,0,0,0,.50,.042,.50,.085);
+  box(steel,0,.042,0,.438,.049,.438,.062,.92);
+  box(glass,0,.091,0,.386,h-.091,.386,.073);
+  for (const s of [-1,1]) {
+    box(steel,0,.066,s*.196,.12,h-.036,.063);
+    box(steel,s*.196,.066,0,.063,h-.036,.12);
+    if (up) for (const t of [-1,1]) {
+      // Four foundry presses frame the raised implant cross.
+      const x=s*.163,z=t*.163;
+      box(steel,x,.042,z,.157,.352,.157,.032,.87);
+      box(ink,x,.394,z,.149,.061,.149,.032);
+      box(rim,x,.455,z,.141,.069,.141,.027,.75);
+      box(ink,x,.524,z,.071,.016,.071);
+    }
+  }
+  for (const [m,y,d,w] of [[ink,h,.062,.458],[glow,h+.062,.058,.406]]) {
+    box(m,0,y,0,w,d,.124);
+    for(const s of [-1,1]) box(m,0,y,s*(w+.124)/4,.124,d,(w-.124)/2);
+  }
+  box(rim,0,h+.12,0,.151,.028,.151,.014);
+  if (up) {
+    box(ink,0,h+.148,0,.127,.056,.127,.023);
+    box(glow,0,h+.204,0,.087,.04,.087);
+  }
+}
+
+function data({ box }, up) {
+  box(ink,0,0,0,.50,.042,.50,.033);
+  box(steel,0,.042,0,.47,.062,.435,.025);
+  // Server blades. The upgraded pair of banks steps up to a split spine.
+  const n=up ? 4 : 3, pitch=up ? .116 : .15;
+  for(let i=0;i<n;i++) {
+    const x=(i-(n-1)/2)*pitch, w=pitch-.018;
+    const h=up ? (i===1 || i===2 ? .594 : .392) : .324;
+    const d=up ? (i===1 || i===2 ? .464 : .34) : .407;
+    box(glass,x,.104,0,w,h-.187,d,.018);
+    box(steel,x,h-.083,0,w,.05,d,.015);
+    box(glow,x,h-.033,0,w*.62,.033,d-.062);
+    for (const s of [-1,1]) {
+      for (let j=0;j<(h>.5?4:2);j++)
+        box(j===1 ? rim : ink,x,.13+j*.08,s*d/2,w*.68,.04,.022);
+    }
+  }
+  for(const s of [-1,1]) box(steel,s*.221,.065,0,.042,.147,.128);
+}
+
+function transit({ box, face }, up) {
+  // Portal frames surround the open train bays. The two terminal roofs
+  // separate at the top so the pair stays legible from the board camera.
+  box(ink,0,0,0,.50,.04,.50,.03);
+  const w=up ? .199:.338, h=up ? .468:.272;
+  for(const x of (up?[-.116,.116]:[0])) {
+    box(steel,x,.04,0,w,.036,.486);
+    box(ink,x,.076,0,w-.057,.008,.484);
+    for(const s of [-1,1]) {
+      box(glass,x+s*(w/2-.022),.076,0,.044,h-.076,.35);
+      for(const z of [-.181,.181])
+        box(steel,x+s*(w/2-.024),.069,z,.048,h-.043,.069);
+    }
+    box(ink,x,h,0,w+.022,.049,.45,.026);
+    box(steel,x,h+.049,0,w,.042,.424,.024,.91);
+    for (const z of [-.102,.069]) {
+      const row=[[-.077,-.064],[0,.004],[.077,-.064],[.077,.006],[0,.074],[-.077,.006]];
+      const p=row.map(([u,v])=>[x+u,h+.094,z+v]);
+      for(const [a,b,c,d] of [[0,5,4,1],[1,4,3,2]]) face(glow,[p[a],p[b],p[c],p[d]]);
+    }
+    for (const s of [-1,1]) box(glow,x,h-.027,s*.209,w-.044,.041,.028);
+  }
+  if (!up) for(const s of [-1,1]) box(steel,s*.209,.04,0,.067,.135,.275,.018,.8);
+}
+
+for (const [kind,fn] of Object.entries({ Cyber:cyber, Data:data, Transit:transit })) {
+  for(const up of [false,true]) await save('Com'+kind+(up?2:1), b=>fn(b,up), [.5,up ? .6:.4,.5], up?2000:1500);
+}
