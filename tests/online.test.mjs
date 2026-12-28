@@ -127,9 +127,9 @@ test('lobby: players join with the code, get colours, the host adds bots and pic
   // A lobby bot gets a personality, named after it, at normal difficulty.
   assert.equal(seats[3].name, personaById(seats[3].persona).name);
   assert.equal(seats[3].level, 'normal');
-  const before = seats[3].name;
   host.setBot(seats[3].id, { persona: 'district-aggressive', level: 'hard' });
-  await until(() => clients[1].lobby.seats[3].name !== before || before === 'DistrictKingBot');
+  // (the bot may have been this one by chance, so wait for the level, which always changes)
+  await until(() => clients[1].lobby.seats[3].level === 'hard');
   assert.equal(clients[1].lobby.seats[3].name, 'DistrictKingBot');
   assert.equal(clients[1].lobby.seats[3].level, 'hard');
   assert.equal(new Set(seats.map((s) => s.seat)).size, 4, 'every seat has its own colour');

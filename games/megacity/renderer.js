@@ -378,7 +378,7 @@ function drawPanel(cv, state, rules, active) {
 
 // models (standalone, optional): 3D model factories from src/local/models.js — pawn(color),
 // aptTower(n, color, square). Without them the built-in shapes are used. skyline (standalone):
-// false skips the plaza's box towers (src/local/city-skyline.js builds them from the BuildSnap kit).
+// false skips the plaza's box towers (src/local/city-skyline.js builds the city instead).
 // closableCards (standalone, mobile version): info cards get an ✕.
 export function createRenderer(stage, { seats, networks = true, models = null, skyline: ownSkyline = true, closableCards = false }) {
   const colors = seats.map((s) => s.color);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { skylinePlan, PLOTS, roadTiles, lotsFor } from '../src/local/skyline-plan.js';
+import { skylinePlan, megaPlan, MEGA_MODULES, PLOTS, lotsFor } from '../src/local/skyline-plan.js';
 
 const fakeGame = ({ owner = [], apts = [], tiers = {}, out = [] }) => ({
   state: {
@@ -11,14 +11,15 @@ const fakeGame = ({ owner = [], apts = [], tiers = {}, out = [] }) => ({
   tier: (g, t) => tiers[`${g}:${t}`] ?? 0,
 });
 
-test('an empty city has one neutral one-floor tower', () => {
-  assert.deepEqual(skylinePlan(fakeGame({})), [{ plot: 0, seat: -1, floors: 1 }]);
+test('an empty city has no towers, only the megastructure\'s core', () => {
+  assert.deepEqual(skylinePlan(fakeGame({})), []);
+  assert.deepEqual(megaPlan(fakeGame({})), []);
 });
 
 test('towers follow properties owned and are shared out by owner', () => {
   const owner = []; for (let i = 1; i <= 9; i++) owner[i] = i <= 6 ? 0 : 1; // 6 + 3 properties
   const plan = skylinePlan(fakeGame({ owner }));
-  assert.equal(plan.length, 5); // 1 + 9 / 1.85
+  assert.equal(plan.length, 5); // 1 + 9 × 15 / 32
   assert.deepEqual(plan.map((t) => t.seat), [0, 0, 0, 1, 1]);
   assert.deepEqual(plan.map((t) => t.plot), [0, 1, 2, 3, 4]);
 });
@@ -44,25 +45,22 @@ test('a full board builds the big blocks, which take over the lots they replace'
   const built = new Set(plan.map((t) => t.plot));
   assert.equal(lotsFor(32), PLOTS.length);
   for (const [n, p] of PLOTS.entries()) for (const r of p.replaces) if (built.has(n)) assert.ok(!built.has(r));
-  assert.ok(built.has(PLOTS.findIndex((p) => p.kind === 'CityMega')));
+  assert.ok(built.has(PLOTS.findIndex((p) => p.kind === 'CityDystopia')));
 });
 
-test('the street network has a junction tile wherever runs meet and no overlapping runs', () => {
-  const { junctions, runs } = roadTiles();
-  for (const j of junctions) assert.ok(j.dirs.length >= 1 && j.dirs.length <= 4);
-  for (const r of runs) assert.ok(r.len > 0);
-  assert.ok(junctions.some((j) => j.dirs.length === 3) && junctions.some((j) => j.dirs.length === 2));
+test('the megastructure gets a module for every 4 properties, shared out by owner', () => {
+  const seats = (n, g) => { const owner = []; for (let i = 0; i < n; i++) owner[i] = g(i); return megaPlan(fakeGame({ owner })); };
+  assert.equal(seats(3, () => 0).length, 0);
+  assert.deepEqual(seats(4, () => 1), [1]);
+  assert.deepEqual(seats(16, (i) => (i < 12 ? 2 : 0)), [2, 2, 2, 0]);
+  assert.equal(seats(32, (i) => i % 3).length, MEGA_MODULES);
+  assert.equal(seats(40, (i) => i % 3).length, MEGA_MODULES);
 });
 
-test('lots that reach the inner ring make way for commercial buildings on their squares', () => {
+test('no lot reaches the row of commercial buildings: none has to make way', () => {
   const owner = []; for (let i = 1; i < 40; i++) if (i % 5) owner[i] = i % 3; // the whole board: every lot
   const game = fakeGame({ owner });
-  const hk5 = PLOTS.findIndex((p) => p.kind === 'HK5');
-  assert.ok(skylinePlan(game).some((t) => t.plot === hk5));
-  game.state.com = new Array(40).fill(0);
-  game.state.com[19] = 1;
-  assert.ok(!skylinePlan(game).some((t) => t.plot === hk5), 'HK5 gives way to the building of square 19');
-  game.state.com[19] = 0;
-  game.state.com[22] = 2; // a square no lot reaches
-  assert.ok(skylinePlan(game).some((t) => t.plot === hk5));
+  const before = skylinePlan(game);
+  game.state.com = new Array(40).fill(1);
+  assert.deepEqual(skylinePlan(game), before);
 });

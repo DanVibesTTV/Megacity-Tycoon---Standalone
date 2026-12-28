@@ -1,15 +1,17 @@
-// Builds the game's 3D models (assets/models/*.glb) from the downloaded asset pack.
+// Builds the game's 3D models (assets/models/*.glb): the city's own from models-src/, the others from
+// a downloaded asset pack.
 //
+//   node tools/models/build-models.mjs - plaza,commercial,monorail,street,megastructure,streets
 //   npm run models -- "path/to/Megacity Tycoon 3D-assets"
 //
-// The pack itself (≈ 500 MB of 4K textures) is not in the repo. This script turns each model
+// The pack itself (≈ 500 MB of 4K textures) is not in the repo. This script turns each of its models
 // into a small, game-ready glTF binary:
 //   - textures resized (512–1024 px) and stored as WebP
 //   - meshes simplified and welded; unused data pruned
 //   - scaled to board units, standing on y = 0, facing +Z, centred on x/z
 //   - parts the game recolours per player merged into one material named PLAYER_GLOW
 //     (emissive white; the game sets its emissive colour), emissive masks made greyscale
-//   - split into the named parts the game assembles (apartment modules, monorail track pieces)
+//   - split into the named parts the game assembles (billboards, posters)
 // Plain glTF 2.0 + EXT_texture_webp only, no Draco/Meshopt, so another engine (Godot) can import
 // the same files. Credits and licences: assets/models/CREDITS.md (also shown in game).
 
@@ -23,13 +25,14 @@ import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
 import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh, metalRough, mergeDocuments } from '@gltf-transform/functions';
 import * as THREE from '../../vendor/three/three.module.js';
 import { lowPolyCar } from './low-poly-car.mjs';
+import { sourceFiles, checkModel } from './model-spec.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../../assets/models');
 const SRC = process.argv[2];
-// `lowcars` and `apartments` need no pack: they use assets/models and models-src.
-const NO_PACK = ['lowcars', 'apartments'];
-if (!NO_PACK.includes(process.argv[3]) && (!SRC || !fs.existsSync(SRC))) {
+// These need no pack: they use assets/models and models-src.
+const NO_PACK = ['lowcars', 'apartments', 'plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets'];
+if (!process.argv[3]?.split(',').every((j) => NO_PACK.includes(j)) && (!SRC || !fs.existsSync(SRC))) {
   console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
   process.exit(1);
 }
@@ -131,28 +134,6 @@ function shift(node, dx, dy, dz) {
   node.traverse((n) => { if (n.getMesh()) transformMesh(n.getMesh(), m); });
 }
 
-// The materials named in `names` become one material PLAYER_GLOW: base colour kept from the
-// first one, emissive white (the game tints it), alpha mode kept.
-function playerGlow(doc, names, { emissiveTexture = false, strength = 1 } = {}) {
-  const mats = doc.getRoot().listMaterials().filter((m) => names.includes(m.getName()));
-  if (!mats.length) throw new Error(`no materials ${names}`);
-  const glow = mats[0];
-  glow.setName('PLAYER_GLOW').setEmissiveFactor([1, 1, 1]);
-  if (!emissiveTexture) glow.setEmissiveTexture(null);
-  glow.setExtension('KHR_materials_emissive_strength', null);
-  glow.setExtras({ playerGlow: true, strength });
-  for (const m of mats.slice(1)) {
-    for (const prim of doc.getRoot().listMeshes().flatMap((x) => x.listPrimitives())) if (prim.getMaterial() === m) prim.setMaterial(glow);
-    m.dispose();
-  }
-  return glow;
-}
-
-// Materials whose base colour the game shifts towards the player colour (no glow).
-function playerTint(doc, names) {
-  for (const m of doc.getRoot().listMaterials()) if (names.includes(m.getName())) m.setExtras({ ...m.getExtras(), playerTint: true });
-}
-
 // Emissive textures as greyscale, so tinting them with a player colour gives that colour.
 async function greyEmissive(doc) {
   const done = new Set();
@@ -224,21 +205,7 @@ function dropAnimation(a) {
 
 const rotY = (deg) => new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(deg));
 
-// Static model: bake, orient, scale so `dim` of the bounding box is `size`, stand on y = 0.
-function normaliseStatic(doc, { turn = 0, dim = 'z', size }) {
-  const scene = doc.getRoot().listScenes()[0];
-  wrap(doc, 'tmp', rotY(turn));
-  bakeTransforms(doc);
-  const box = boundsOf(scene.listChildren());
-  const s = size / box.getSize(new THREE.Vector3())[dim];
-  const c = box.getCenter(new THREE.Vector3());
-  const m = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
-  wrap(doc, 'tmp2', m);
-  bakeTransforms(doc);
-  return s;
-}
-
-// ── 1. Pawn: BOT BLAST R-325 (rigged) ──
+// ── Pawn: BOT BLAST R-325 (rigged) ──
 // Lights recoloured per player (emissive textures in grey), an idle clip ('idle', from the
 // model) and a walk cycle ('walk', generated here on the leg, arm and spine bones).
 async function buildPawn() {
@@ -310,24 +277,7 @@ async function buildPawn() {
   copyLicense(folder, 'bot-blast-r-325');
 }
 
-// ── 2. Cargo truck (food lane) ──
-async function buildTruck() {
-  const folder = 'cyberpunk_cargo_truck';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  // light strips and yellow trims glow in the player colour; the red tail lights stay red
-  playerGlow(doc, ['Revelion-D00-WhiteLight', 'Material.004'], { strength: 1.4 });
-  playerTint(doc, ['Material.006']); // the cargo bag
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  normaliseStatic(doc, { turn: 90, dim: 'z', size: 0.62 }); // the cab faces -X in the source
-  const scene = doc.getRoot().listScenes()[0];
-  regroup(doc, { Truck: () => true }).Truck.setExtras({ credit: 'cargo-truck' });
-  void scene;
-  await finish(doc, 'cargo-truck.glb', { size: 512, ratio: 0.1, error: 0.02, heavy: 4000, joinMeshes: true });
-  copyLicense(folder, 'cyberpunk-cargo-truck');
-}
-
-// ── 3. Animated drone (cybernetics lane) ──
+// ── Animated drone (cybernetics lane) ──
 async function buildDrone() {
   const folder = 'animated_drone';
   const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
@@ -348,52 +298,7 @@ async function buildDrone() {
   copyLicense(folder, 'animated-drone');
 }
 
-// ── 4. Aérotrain + its track (transit lane) ──
-// One file, three parts sharing one frame: y = 0 is the top of the beam, x = 0 its centre line,
-// z = 0 the middle of the beam piece. Train faces +Z. Extras give the beam piece's length.
-async function buildAerotrain() {
-  const folder = 'aerotrain_jean_bertin_i80_250';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a); // a 4 s wiper wave
-  playerGlow(doc, ['material'], { strength: 1.2 }); // the red stripe
-  // The body metal is slightly pink in the source; make it plain silver so only the stripe has colour.
-  doc.getRoot().listMaterials().find((m) => m.getName() === 'Metal')?.setBaseColorFactor([0.93, 0.94, 0.96, 1]);
-  const glowTrack = doc.getRoot().listMaterials().find((m) => m.getName() === 'lIGHT');
-  glowTrack.setName('TRACK_LIGHT').setEmissiveFactor([1, 1, 1]).setExtras({ trackLight: true });
-  // The skinned wiper arm is left out (static model).
-  for (const sk of doc.getRoot().listSkins()) sk.dispose();
-  const S = 0.24; // beam 0.56 wide → 0.135
-  const scene = doc.getRoot().listScenes()[0];
-  const top = walk(scene).find((n) => /^Cube\.002/.test(n.getName()));
-  const isIn = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
-  wrap(doc, 'tmp', new THREE.Matrix4().makeRotationY(Math.PI)); // the nose points -Z in the source
-  bakeTransforms(doc);
-  const g = regroup(doc, {
-    TrackBeam: isIn(/^Cube\.002_/),
-    TrackPillar: isIn(/^Support Pilier/),
-    Train: (n) => !isIn(/Armature/)(n),
-  });
-  void top;
-  const beam = boundsOf([g.TrackBeam]);
-  const dx = -(beam.min.x + beam.max.x) / 2, dy = -beam.max.y, dz = -(beam.min.z + beam.max.z) / 2;
-  const m = new THREE.Matrix4().makeScale(S, S, S).multiply(new THREE.Matrix4().makeTranslation(dx, dy, dz));
-  for (const n of Object.values(g)) n.traverse((x) => { if (x.getMesh()) transformMesh(x.getMesh(), m.toArray()); });
-  // the train: centred on its own length
-  const tb = boundsOf([g.Train]);
-  shift(g.Train, 0, 0, -(tb.min.z + tb.max.z) / 2);
-  const len = beam.max.z - beam.min.z;
-  g.TrackBeam.setExtras({ length: +(len * S).toFixed(4), width: +((beam.max.x - beam.min.x) * S).toFixed(4) });
-  const pb = boundsOf([g.TrackPillar]);
-  g.TrackPillar.setExtras({ depth: +(-pb.min.y).toFixed(4) });
-  g.Train.setExtras({ credit: 'aerotrain', length: +((tb.max.z - tb.min.z) * S).toFixed(4) });
-  await finish(doc, 'aerotrain.glb', { size: 512, ratio: 0.1, error: 0.02, heavy: 4000, joinMeshes: true });
-  copyLicense(folder, 'aerotrain-i80-250');
-}
-
-// ── 5. Modular building → apartment modules ──
-// AptBase (ground floor with the scaffold and billboard), AptMid (a window floor) and AptTop (the
-// roof floor). Each module stands on its own y = 0; extras.stack is the height the next module
-// sits at. Tier 1 = base, 2 = base + mid, 3 = base + 2 × mid, 4 = base + 2 × mid + top.
+// ── apartments ──
 // Daniel's own apartment buildings (models-src/apartments/, made in Blender at board scale, so
 // nothing is scaled): four whole buildings, one per level (AptStage1–4), and the floors and roof
 // that can be stacked on them (AptFloor1–3, AptRoof). Each part stands on y = 0, centred on x/z,
@@ -451,84 +356,45 @@ async function buildApartments() {
   await finish(doc, 'apartments.glb', { ratio: 1, joinMeshes: true });
 }
 
-// Triangles of `from`'s meshes whose centre is above `cut` move to a new node under `to`.
-function splitByHeight(doc, from, to, cut) {
-  from.traverse((n) => {
-    const mesh = n.getMesh();
-    if (!mesh) return;
-    const upper = doc.createMesh(`${mesh.getName()}_upper`);
-    for (const prim of mesh.listPrimitives()) {
-      const pos = prim.getAttribute('POSITION').getArray();
-      const idx = prim.getIndices()?.getArray() ?? Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
-      const lo = [], hi = [];
-      for (let t = 0; t < idx.length; t += 3) {
-        const cy = (pos[idx[t] * 3 + 1] + pos[idx[t + 1] * 3 + 1] + pos[idx[t + 2] * 3 + 1]) / 3;
-        (cy > cut ? hi : lo).push(idx[t], idx[t + 1], idx[t + 2]);
-      }
-      if (!hi.length) continue;
-      const p2 = prim.clone();
-      p2.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(hi)).setBuffer(prim.getAttribute('POSITION').getBuffer()));
-      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(lo)).setBuffer(prim.getAttribute('POSITION').getBuffer()));
-      upper.addPrimitive(p2);
+// The original models (models-src/plaza/ → city-plaza.glb: landmarks and tower kit;
+// models-src/commercial/ → commercial.glb: commercial buildings; models-src/monorail/ → monorail.glb;
+// models-src/street/ → a file each). One file per model, already at
+// board scale and checked against tools/models/model-spec.mjs. The geometry is taken as it is, only
+// put together in one file with one copy of each material. Needs no asset pack.
+async function buildSources(folder, out, only = null) {
+  const doc = new Document();
+  doc.createBuffer();
+  const target = doc.createScene(folder);
+  doc.getRoot().setDefaultScene(target);
+  for (const { name, file } of sourceFiles(folder)) {
+    if (only && name !== only) continue;
+    const src = await io.read(file);
+    const problems = checkModel(name, src);
+    if (problems.length) throw new Error(`${name}: ${problems.join('; ')}`);
+    const scenes = new Set(doc.getRoot().listScenes());
+    mergeDocuments(doc, src);
+    for (const sc of doc.getRoot().listScenes()) {
+      if (scenes.has(sc)) continue;
+      for (const n of sc.listChildren()) { sc.removeChild(n); target.addChild(n); }
+      sc.dispose();
     }
-    if (upper.listPrimitives().length) to.addChild(doc.createNode(upper.getName()).setMesh(upper));
-  });
+  }
+  const [buffer, ...others] = doc.getRoot().listBuffers();
+  for (const a of doc.getRoot().listAccessors()) a.setBuffer(buffer);
+  for (const b of others) b.dispose();
+  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'PLAYER_GLOW') m.setExtras({ playerGlow: true });
+  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'TRACK_LIGHT') m.setExtras({ trackLight: true });
+  // the game stretches the beam from its length to the board's sides (1.255 × 6 per side)
+  for (const n of target.listChildren()) if (n.getName() === 'TrackBeam') n.setExtras({ ...n.getExtras(), length: 1.255 });
+  await finish(doc, out, { ratio: 1 }); // (its dedup step leaves one copy of each material)
+}
+// Street models: a file each.
+const STREET_OUT = { StreetLight: 'prop-streetlight.glb', PathLight: 'prop-pathlight.glb', Truck: 'cargo-truck.glb', Walker: 'veh-walker.glb' };
+async function buildStreet() {
+  for (const { name } of sourceFiles('street')) await buildSources('street', STREET_OUT[name], name);
 }
 
-// ── 6. BuildSnap kit → plaza skyline pieces ──
-// A modular building kit: each piece is a 2 × 2 × 2 cell (model units) centred on its node, wall
-// pieces face +Z with their balcony band between z = 1 and 2.2, Corner fills the band's −X end.
-// The assembled examples in the file are empty, so the game stacks the pieces itself
-// (src/local/city-skyline.js). Kept: ground-floor fronts, upper-floor fronts, the corner, the
-// roof tile, the roof trim and two rooftop units. extras.role says what each piece is for;
-// extras.cell is the size of one cell in board units.
-const SNAP_PIECES = {
-  ground: ['Door 1', 'Door 2', 'Door 3', 'Shop.001'],
-  wall: ['Window', 'Window 2', 'Window  3', 'Window 4', 'Open Window', 'Open Window 2', 'Open Window 3', 'Open Window 4',
-    'Vertical Window', 'Vertical Window 2', 'Vertical Window 3', 'Ventilation Wall', 'Ventilation Wall 2', 'Vents', 'Stairs Wall', 'Cables'],
-  corner: ['Corner'],
-  roof: ['Ceiling'],
-  trim: ['Top Floor Trim'],
-  top: ['Air Conditioner.006', 'Cube.001'],
-};
-async function buildSnap() {
-  const doc = await io.read(path.join(SRC, 'BuildSnap.glb'));
-  const scene = doc.getRoot().listScenes()[0];
-  const role = {};
-  for (const [r, names] of Object.entries(SNAP_PIECES)) for (const n of names) role[n] = r;
-  for (const n of scene.listChildren()) {
-    if (!role[n.getName()]) { n.dispose(); continue; }
-    n.setTranslation([0, 0, 0]); // each piece around its own cell centre
-  }
-  const S = 0.12; // one 2-unit cell → 0.24 board units
-  wrap(doc, 'tmp', new THREE.Matrix4().makeScale(S, S, S));
-  bakeTransforms(doc);
-  const pieces = regroup(doc, Object.fromEntries(Object.keys(role).map((name) => [`Snap_${name.replace(/\W+/g, '_')}`,
-    (n) => [n, ...ancestors(n)].some((a) => a.getName() === name)])));
-  for (const [key, node] of Object.entries(pieces)) {
-    const name = Object.keys(role).find((r) => `Snap_${r.replace(/\W+/g, '_')}` === key);
-    node.setExtras({ role: role[name], cell: 2 * S, credit: 'buildsnap' });
-  }
-  // Materials: dark walls for the night plaza; the cyan and white strips (Light 1–3) take the player colour;
-  // "Rnadom Color" (a per-object random colour in Blender, lost in the export) and the inset panels
-  // (Details 2) are tinted towards it.
-  const mat = (n) => doc.getRoot().listMaterials().find((m) => m.getName() === n);
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  mat('Walls')?.setBaseColorFactor([0.07, 0.07, 0.1, 1]).setRoughnessFactor(0.8).setMetallicFactor(0.1);
-  mat('Walls.001')?.setBaseColorFactor([0.035, 0.035, 0.05, 1]);
-  mat('Light OFF')?.setBaseColorFactor([0.05, 0.06, 0.1, 1]).setRoughnessFactor(0.2);
-  mat('Rnadom Color')?.setBaseColorFactor([0.55, 0.55, 0.6, 1]);
-  playerGlow(doc, ['Light 3', 'Light 1', 'Light 2', 'Gradient'], { strength: 1.4 });
-  playerTint(doc, ['Rnadom Color', 'Details 2']); // shop fronts and the inset wall panels
-  await finish(doc, 'buildsnap.glb', { ratio: 0.5, error: 0.004, joinMeshes: true });
-}
-
-// ── 7. Futuristic City (golukumar) → plaza landmarks ──
-// Two scenes by the same artist, given as separate downloads: the "Futuristic City" block (towers,
-// a TV-station slab, a small neon building, an elevated road with cable stays) and a megastructure
-// complex with its own ring road. The game places them on plaza lots (src/local/city-skyline.js);
-// each part is centred on x/z, standing on y = 0, all at one scale so they keep their sizes.
-//   folders: <pack>/futuristic_city (scene.gltf) and <pack>/futuristic-city-mega (source/Untitled.glb)
+// Scales a group, centres it on x/z and stands it on y = 0; extras.size = its size.
 function placePart(node, scale) {
   const box = boundsOf([node]);
   const c = box.getCenter(new THREE.Vector3());
@@ -538,152 +404,7 @@ function placePart(node, scale) {
   node.setExtras({ ...node.getExtras(), size: b.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) });
 }
 
-async function buildCity() {
-  const folder = 'futuristic_city';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  bakeTransforms(doc);
-  const under = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
-  const g = regroup(doc, {
-    CityTower: under(/^C_B_1_11$/),
-    CitySlim: under(/^roof_29$/),
-    CityStation: under(/^Object_12[34]$/),
-    CitySmall: under(/^Cube\.003_2_131$/),
-    CityBridge: under(/^Object_1[67]$/),
-  });
-  const S = 0.052; // the tall tower (31 units) → 1.6 board units
-  for (const [name, node] of Object.entries(g)) { placePart(node, S); node.setExtras({ ...node.getExtras(), credit: 'futuristic-city', kind: name }); }
-  // Lit windows and signs take the owner's colour where the model has an emissive map.
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  await greyEmissive(doc);
-  for (const m of doc.getRoot().listMaterials()) if (m.getEmissiveTexture()) m.setExtras({ ...m.getExtras(), playerGlow: true, strength: 1.2 });
-  await finish(doc, 'city.glb', { size: 512, ratio: 0.12, error: 0.01, heavy: 3000, joinMeshes: true });
-  copyLicense(folder, 'futuristic-city');
-}
-
-async function buildMega() {
-  const folder = 'futuristic-city-mega';
-  const doc = await io.read(path.join(SRC, folder, 'source', 'Untitled.glb'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  bakeTransforms(doc);
-  const g = regroup(doc, { CityMega: () => true });
-  const box = boundsOf([g.CityMega]);
-  placePart(g.CityMega, 2.3 / Math.max(box.max.x - box.min.x, box.max.z - box.min.z));
-  g.CityMega.setExtras({ ...g.CityMega.getExtras(), credit: 'futuristic-city-mega', kind: 'CityMega' });
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  await greyEmissive(doc);
-  const main = doc.getRoot().listMaterials().find((m) => m.getName() === 'Material.001');
-  main?.setExtras({ playerGlow: true, strength: 1.1 }); // the lit windows
-  await finish(doc, 'city-mega.glb', { size: 1024, ratio: 0.5, error: 0.004, joinMeshes: true });
-}
-
-// ── 8. Road kit → plaza street pieces ──
-// "Road Modular": one atlas texture; the game lays the plaza's street network from these tiles
-// (src/local/city-skyline.js). Pieces are centred, on y = 0, one road width = ROAD_W board units.
-//   RoadStraight runs along Z; RoadCross is open on all sides; RoadT is closed on +X;
-//   RoadCurve joins the +Z and −X sides; LightPole stands at its own origin.
-async function buildRoads() {
-  const folder = 'road-modular';
-  const doc = await io.read(path.join(SRC, folder, 'source', 'Untitled3.glb'));
-  bakeTransforms(doc);
-  const under = (name) => (n) => [n, ...ancestors(n)].some((a) => a.getName() === name);
-  const g = regroup(doc, {
-    RoadStraight: under('Road_33'), RoadCross: under('Crossroad_17'), RoadT: under('Road entrance_22'),
-    RoadCurve: under('Short curve_30'), RoadCrossing: under('Pedestrian crossing_25'), LightPole: under('Light pole_24'),
-  });
-  const S = 0.34 / 11.75; // road width (with pavements) → 0.34 board units
-  for (const [name, node] of Object.entries(g)) { placePart(node, S); node.setExtras({ ...node.getExtras(), kind: name, credit: 'road-modular' }); }
-  await finish(doc, 'roads.glb', { size: 1024, ratio: 0.9, error: 0.001, joinMeshes: true });
-}
-
-// ── 9. Two more city blocks for the plaza (late-game landmarks) ──
-// Futuristic Dystopian City (gameready): an arcology of stacked blocks, skybridges and signs.
-// Cyberpunk City: a Times Square style block full of advertising screens. Both are whole scenes
-// (each building isn't separate), so each becomes one landmark, heavily simplified.
-async function buildBlock({ folder, file, out, kind, fit, ratio, heavy, clipBelow = null }) {
-  const doc = await io.read(path.join(SRC, folder, 'source', file));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  bakeTransforms(doc);
-  const g = regroup(doc, { [kind]: () => true });
-  if (clipBelow != null) dropBelow(doc, g[kind], clipBelow);
-  const box = boundsOf([g[kind]]);
-  const scale = Math.min(fit[0] / (box.max.x - box.min.x), fit[1] / (box.max.z - box.min.z));
-  placePart(g[kind], scale);
-  g[kind].setExtras({ ...g[kind].getExtras(), kind, credit: folder });
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  await finish(doc, out, { size: 1024, ratio, error: 0.02, heavy, joinMeshes: true });
-}
-// Drops the triangles lying wholly below y (source units, after bakeTransforms).
-function dropBelow(doc, node, y) {
-  node.traverse((n) => {
-    const mesh = n.getMesh();
-    if (!mesh) return;
-    for (const prim of mesh.listPrimitives()) {
-      const pos = prim.getAttribute('POSITION').getArray();
-      const idx = prim.getIndices()?.getArray() ?? Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
-      const keep = [];
-      for (let t = 0; t < idx.length; t += 3) {
-        if (Math.max(pos[idx[t] * 3 + 1], pos[idx[t + 1] * 3 + 1], pos[idx[t + 2] * 3 + 1]) >= y) keep.push(idx[t], idx[t + 1], idx[t + 2]);
-      }
-      if (!keep.length) { mesh.removePrimitive(prim); continue; }
-      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(keep)).setBuffer(prim.getAttribute('POSITION').getBuffer()));
-    }
-  });
-}
-// The arcology's support stems reach far below its street level (y ≈ −10): cut there.
-const buildDystopia = () => buildBlock({ folder: 'futuristic-dystopian-city-gameready', file: 'Untitled.glb', out: 'city-dystopia.glb', kind: 'CityDystopia', fit: [1.6, 2.2], ratio: 0.12, heavy: 2500, clipBelow: -10 });
-const buildCyberBlock = () => buildBlock({ folder: 'cyberpunk-city', file: 'scene.glb', out: 'city-cyberpunk.glb', kind: 'CityCyberpunk', fit: [1.7, 1.2], ratio: 0.05, heavy: 4000 });
-
-// ── 10. Hong Kong buildings → more plaza buildings ──
-// "Full Gameready City Buildings IV [HongKong]": a street corner with six different buildings
-// (some repeated), loose balconies, air conditioners and signs, plus streets and pavements. The
-// six originals become landmarks HK1…HK6 with the bits hanging on them; streets and copies go.
-// Relit for the neon city: window glass and signs glow (glass in the owner's colour).
-const HK_BUILDINGS = { HK1: 'Cube_80', HK2: 'Cube.001_81', HK3: 'Cube.002_115', HK4: 'Cube.003_116', HK5: 'Cube.009_123', HK6: 'Cube.012_126' };
-async function buildHongKong() {
-  const folder = 'full_gameready_city_buildings_iv_hongkong';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  const scene = doc.getRoot().listScenes()[0];
-  // The building nodes and every loose part, by their top-level node under GLTF_SceneRootNode.
-  const top = walk(scene).find((n) => n.getName() === 'GLTF_SceneRootNode').listChildren();
-  const boxes = new Map(top.map((n) => [n, boundsOf([n])]));
-  bakeTransforms(doc);
-  const owner = new Map(); // top-level node → building
-  for (const [kind, name] of Object.entries(HK_BUILDINGS)) {
-    const b = top.find((n) => n.getName() === name);
-    const box = boxes.get(b).clone().expandByVector(new THREE.Vector3(0.35, 0.2, 0.35));
-    owner.set(b, kind);
-    for (const n of top) {
-      if (owner.has(n) || Object.values(HK_BUILDINGS).includes(n.getName()) || /^Cube\.0(0[4-8]|1[13])_/.test(n.getName())) continue;
-      const nb = boxes.get(n);
-      if (!Number.isFinite(nb.min.x)) continue;
-      const c = nb.getCenter(new THREE.Vector3());
-      // hanging parts only: not street furniture on the ground, not pavements or roads
-      if (box.containsPoint(c) && nb.max.y > 0.45 && nb.getSize(new THREE.Vector3()).x < 2.4) owner.set(n, kind);
-    }
-  }
-  const topOf = (n) => [n, ...ancestors(n)].find((a) => top.includes(a));
-  const kindOf = new Map(walk(scene).filter((n) => n.getMesh()).map((n) => [n, owner.get(topOf(n))]));
-  const g = regroup(doc, Object.fromEntries(Object.keys(HK_BUILDINGS).map((k) => [k, (n) => kindOf.get(n) === k])));
-  const S = 0.24; // 2.5 m wide buildings → 0.6 board units
-  for (const [kind, node] of Object.entries(g)) { placePart(node, S); node.setExtras({ ...node.getExtras(), kind, credit: folder }); }
-  for (const m of doc.getRoot().listMaterials()) {
-    m.setExtension('KHR_materials_emissive_strength', null);
-    const name = m.getName();
-    if (/glass|win/i.test(name) && m.getBaseColorTexture()) {
-      m.setEmissiveTexture(m.getBaseColorTexture()).setEmissiveFactor([1, 1, 1]).setExtras({ playerGlow: true, strength: 1.3 });
-    } else if (/billboard|hotel|emmition|oggy/i.test(name)) {
-      if (m.getBaseColorTexture()) m.setEmissiveTexture(m.getBaseColorTexture());
-      m.setEmissiveFactor([0.9, 0.9, 0.9]).setExtras({ sign: true });
-    }
-  }
-  await greyEmissive(doc);
-  await finish(doc, 'city-hk.glb', { size: 256, ratio: 0.1, error: 0.02, heavy: 1500, joinMeshes: true });
-  copyLicense(folder, 'hongkong-buildings');
-}
-
-// ── 11. Street traffic ──
+// ── Street traffic ──
 // Hover cars for the plaza streets (src/local/city-life.js drives them). Static, each facing +Z,
 // centred, standing on y = 0, `length` board units long. At the board's zoom a car is a few
 // pixels, so each is baked into a 68-triangle hull with a small texture (low-poly-car.mjs).
@@ -732,12 +453,11 @@ async function buildLowCars() {
   }
 }
 
-// ── 12. Rigged models: the walker vehicle, set pieces ──
+// ── rigged models: set pieces ──
 // Kept rigged with their own clips (renamed); the game scales them by their posed bounds
 // (src/local/models.js), so they are left at source scale here. (No people: too small to see at
 // the board's zoom.)
 const RIGGED = {
-  Walker: { folder: 'modular_vehicle_set_animation_test_low-poly', out: 'veh-walker.glb', clips: { 'Take 01': 'idle' }, ratio: 0.15, drop: /^Plane/ },
   Turret: { folder: 'sci-fi_turret_animated', out: 'set-turret.glb', clips: {}, ratio: 0.6 }, // its clip takes it apart: kept still
   Lift: { folder: 'rigged_sci-fi_lift_-_mobile_platform_-_elevator', out: 'set-lift.glb', clips: { Demo: 'idle' }, ratio: 0.1, heavy: 3000, dropMat: /mannequin/ },
   HoloBot: { folder: 'robot-playground', file: 'source/robot-playground.glb', out: 'set-holobot.glb', clips: { 'Take 001': 'idle' }, ratio: 0.5 },
@@ -762,26 +482,9 @@ async function buildRigged(kind) {
 }
 const buildSets = async () => { for (const k of Object.keys(RIGGED)) await buildRigged(k); };
 
-// ── 13. The Last Pump: a neon filling station, one plaza lot ──
-async function buildPump() {
-  const folder = 'the_last_pump_-_highly_detailed';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  bakeTransforms(doc);
-  const g = regroup(doc, { CityPump: () => true });
-  const box = boundsOf([g.CityPump]);
-  placePart(g.CityPump, 0.85 / Math.max(box.max.x - box.min.x, box.max.z - box.min.z));
-  g.CityPump.setExtras({ ...g.CityPump.getExtras(), kind: 'CityPump', credit: folder });
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  await finish(doc, 'city-pump.glb', { size: 512, ratio: 0.15, error: 0.01, heavy: 3000, joinMeshes: true });
-  copyLicense(folder, folder);
-}
-
-// ── 14. Street furniture: path lights, streetlights, traffic lights ──
+// ── street furniture: traffic lights ──
 // Static, centred, standing on y = 0, scaled so `fit` = [axis, board units]; facing +Z.
 const PROPS = {
-  PathLight: { folder: 'sci-fi_path_light_pole_low_poly', out: 'prop-pathlight.glb', fit: ['y', 0.03], ratio: 1 },
-  StreetLight: { folder: 'streetlight_sci_fi', out: 'prop-streetlight.glb', fit: ['y', 0.19], ratio: 0.02, heavy: 1500 },
   TrafficLight: { folder: 'kawaii_traffic_light', out: 'prop-trafficlight.glb', fit: ['x', 0.13], drop: /^Wires$/, ratio: 0.1, heavy: 1500 },
 };
 async function buildProp(kind) {
@@ -805,7 +508,7 @@ async function buildProp(kind) {
 }
 const buildProps = async () => { for (const k of Object.keys(PROPS)) await buildProp(k); };
 
-// ── 15. Billboards (Talionis): three big boards on stands, three small posters ──
+// ── Billboards (Talionis): three big boards on stands, three small posters ──
 // The shipped ads are not used: each board's display faces become their own primitive with a
 // plain material named SCREEN and texture coordinates 0…1 across the display (the game shows
 // the streamer's emotes there, with a glitch shader: src/local/billboard-screen.js). The frames
@@ -884,9 +587,11 @@ async function buildBillboards() {
 }
 
 const only = process.argv[3]?.split(',');
-const jobs = { pawn: buildPawn, truck: buildTruck, drone: buildDrone, aerotrain: buildAerotrain, apartments: buildApartments, buildsnap: buildSnap, city: buildCity, mega: buildMega, roads: buildRoads, dystopia: buildDystopia, cyberblock: buildCyberBlock,
-  hongkong: buildHongKong, vehicles: buildVehicles, sets: buildSets, pump: buildPump,
-  props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars };
+const jobs = { pawn: buildPawn, drone: buildDrone, apartments: buildApartments, vehicles: buildVehicles, sets: buildSets,
+  props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars,
+  plaza: () => buildSources('plaza', 'city-plaza.glb'), commercial: () => buildSources('commercial', 'commercial.glb'),
+  monorail: () => buildSources('monorail', 'monorail.glb'), street: buildStreet,
+  megastructure: () => buildSources('megastructure', 'city-megastructure.glb'), streets: () => buildSources('streets', 'city-streets.glb') };
 for (const k of Object.keys(PROPS)) jobs[`prop:${k}`] = () => buildProp(k);
 for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
 for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);

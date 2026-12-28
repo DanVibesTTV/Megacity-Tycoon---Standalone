@@ -43,7 +43,7 @@ export const LANES = {
   cyber: { ap: AP_IN - 1.03, y: 0.1 },
   data: { ap: AP_IN - 1.18, y: 0.014 },
 };
-// With the 3D models, the Aérotrain runs outside the board's edge instead, on a loop with rounded
+// With the 3D models, the monorail runs outside the board's edge instead, on a loop with rounded
 // corners (radius `round`) and stations reached across the rim.
 export const TRANSIT_OUTER = { ap: R_BOARD * C8 + 0.2, y: 0.42, round: 1.3, outer: true };
 const AP_OUT = R_OUT * C8;               // apothem of the squares' outer edge
@@ -87,7 +87,7 @@ function lanePath(ap, u0, len, y, round = 0) {
 // A parallel lane at apothem ap + off keeps the same corner centres: its radius grows by off.
 const roundAt = (L, off = 0) => (L.round ? L.round + off : 0);
 
-// The Aérotrain loop as straight runs and corner arcs, for models.track().
+// The monorail loop as straight runs and corner arcs, for models.track().
 function transitSegments(L) {
   const segs = [];
   const E = 2 * L.ap * Math.tan(Math.PI / 8), d = L.round * Math.tan(Math.PI / 8);
@@ -201,7 +201,7 @@ function buildLanes(models) {
   const add = (geo, material, renderOrder = 0) => { const m = new THREE.Mesh(geo, material); m.renderOrder = renderOrder; group.add(m); };
 
   if (models) {
-    // transit: the Aérotrain track round the outside of the board, curved at the corners, on
+    // transit: the monorail track round the outside of the board, curved at the corners, on
     // pillars, lit in the type colour
     const T = TRANSIT_OUTER;
     group.add(models.track(transitSegments(T), TOP + T.y, { lightColor: TYPE_COLORS.transit }));
@@ -244,7 +244,7 @@ function buildLanes(models) {
 
 function vehicle(type, mats, models, color) {
   const model = models?.vehicle(type, color);
-  if (model) {                  // truck, drone, Aérotrain: already in board units
+  if (model) {                  // truck, drone, train: already in board units
     model.userData.sharedGeometry = true; // the model's geometry belongs to the loaded model: never disposed here
     return model;
   }
@@ -298,7 +298,7 @@ function station(type, u, tier, mats, models) {
   }
   if (type === 'transit') {            // platform on the beam, a lit roof, a thick support
     const plat = new THREE.Mesh(new THREE.BoxGeometry(size * 1.2, 0.035, size * 1.2), mats.dark);
-    plat.position.copy(p).setY(p.y - (models ? 0.075 : 0.01)); // with the Aérotrain: under its skirt
+    plat.position.copy(p).setY(p.y - (models ? 0.075 : 0.01)); // with the monorail: under its skirt
     const roof = new THREE.Mesh(new THREE.BoxGeometry(size * 1.2, 0.025, size * 0.55), mats.body);
     roof.position.copy(p).setY(p.y + 0.16 + tier * 0.04);
     // outside the board the support goes down to the floor (y = 0)
@@ -341,7 +341,7 @@ function station(type, u, tier, mats, models) {
 
 // ── the module ──
 
-// models (optional): src/local/models.js; the Aérotrain track and the truck, drone and train
+// models (optional): src/local/models.js; the monorail track and the truck, drone and train
 // models replace the built-in shapes.
 export function createBoardNetworks(stage, { colors, models = null }) {
   const root = new THREE.Group();
@@ -458,7 +458,7 @@ export function createBoardNetworks(stage, { colors, models = null }) {
       const u = m.from + m.len * s;
       let ap = L.ap, y = L.y;
       if (m.type === 'food') ap += fwd ? -0.1 : 0.1;
-      if (m.type === 'transit' && !models) y += 0.04; // the Aérotrain model sits on the beam top itself
+      if (m.type === 'transit' && !models) y += 0.04; // the monorail model sits on the beam top itself
       if (m.type === 'cyber' && models) y += 0.08;
       if (dt && m.v.userData.tick) m.v.userData.tick(dt);
       if (m.type === 'cyber' && animated) y += Math.sin(t * 3 + m.phase * 9) * 0.02;

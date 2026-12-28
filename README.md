@@ -150,15 +150,15 @@ are stored encrypted. Details: [docs/streamer-mode.md](docs/streamer-mode.md).
 ### 3D models
 
 The pawns (BOT BLAST R-325, walking from square to square), the Food & Supply trucks, the
-Cybernetics drones, the Aérotrain monorail on a raised track loop around the outside of the board (curved corner
-pieces), the apartment towers (one building floor per apartment) and the plaza city (a street network from a road kit, BuildSnap
-kit towers and Futuristic City landmarks, then a megastructure, an advertising block and an
-arcology that take over smaller lots, built lot by lot as players buy properties and growing with
-apartments and type tiers, lit in their owners' colours) are glTF models in `assets/models/`,
-about 35 MB in all. Every apartment tower gets its own colour scheme and module turns.
-As the city grows, Hong Kong blocks and a filling station fill its edges and the streets come
-alive (`src/local/city-life.js`): low-poly hover cars (68 triangles each, a texture baked from
-the real model, `tools/models/low-poly-car.mjs`) drive the right-hand lanes without ever touching
+Cybernetics drones, the monorail on a raised track loop around the outside of the board (curved corner
+pieces), the apartment towers (one building floor per apartment), the commercial buildings and the
+plaza city are glTF models in `assets/models/`, about 11 MB in all. The city is a street network with
+kit towers, landmarks, small blocks and a filling station; late in a game an arcology and an
+advertising block take over smaller lots. It is built lot by lot as players buy properties and grows
+with apartments and type tiers, beside a megastructure that gains a module for every 4 properties,
+all lit in their owners' colours. Every apartment tower gets its own mix of floors.
+As the city grows, the streets come alive (`src/local/city-life.js`): low-poly hover cars (68
+triangles each, a texture baked from the real model, `tools/models/low-poly-car.mjs`) drive the right-hand lanes without ever touching
 (`src/local/traffic.js`: one car per junction, a safe gap on every lane), and set pieces arrive (a
 parked walker, a hologram robot, a cargo lift, a turret). Streetlights line the streets, kawaii
 traffic lights hang over the junctions, path lights mark the built lots, and the roofs get
@@ -167,9 +167,14 @@ DanVibes emotes and the jumping logo (`assets/emotes/`) through a glitchy neon-s
 (`src/local/billboard-screen.js`); the models' original adverts are not used. Those models load
 in the background after the board is up.
 Their glowing parts take each player's colour. Artists and licences are listed under **Credits** on
-the main menu and in `assets/models/CREDITS.md`. They are built from the full-size asset pack with
-`npm run models -- "<unzipped pack folder>"` (textures shrunk to WebP, meshes simplified, scaled to the
-board). If the files can't be loaded, the game falls back to its built-in shapes.
+the main menu and in `assets/models/CREDITS.md`. The city's own models are built from `models-src/`
+(`npm run models:check` tests them against their sizes and triangle budgets), the rest from the
+full-size asset pack with `npm run models -- "<unzipped pack folder>"` (textures shrunk to WebP, meshes
+simplified, scaled to the board). If the files can't be loaded, the game falls back to its built-in shapes.
+
+Streets and lots follow one plan, `models-src/streets/street-plan.json`. `npm run streets:check`
+tests it (room for dice, coin and buildings, smooth bends, no dead ends), and with `-- --write` it
+goes into the game as `src/local/street-map.js`.
 
 ## Layout
 
@@ -194,7 +199,7 @@ The paths match the original repository, so changes there are easy to compare an
 | `src/local/history-view.js`, `history.css` | Match history screen and its SVG charts (no chart library) |
 | `src/local/app.js`, `app.css`, `index.html` | setup screen, side panel and mouse controls |
 | `src/local/models.js`, `assets/models/` | 3D models (pawns, vehicles, monorail track, apartments); built by `tools/models/build-models.mjs` |
-| `src/local/city-skyline.js`, `skyline-plan.js` | plaza city: streets, BuildSnap towers and Futuristic City landmarks, built and grown from each player's properties, apartments and tiers |
+| `src/local/city-skyline.js`, `skyline-plan.js` | plaza city: streets, kit towers, landmarks and the megastructure, built and grown from each player's properties, apartments and tiers |
 | `src/local/city-life.js`, `traffic.js` | street life in the plaza: traffic and set pieces (nothing smaller than a car) |
 | `src/local/city-props.js`, `street-plan.js`, `billboard-screen.js` | street furniture, emote billboards with the glitch shader |
 | `src/local/credits.js` | Credits screen (model artists and licences) |

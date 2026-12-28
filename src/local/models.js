@@ -1,6 +1,6 @@
-// 3D models from the asset pack (assets/models/*.glb, built by tools/models/build-models.mjs):
-// the bot pawns, the food-lane cargo truck, the cybernetics drone, the Aérotrain monorail and its
-// track, and the apartment modules. Credits: src/local/credits.js (shown in game).
+// The game's 3D models (assets/models/*.glb, built by tools/models/build-models.mjs): the bot pawns,
+// the food-lane cargo truck, the cybernetics drone, the monorail and its track, the apartments, the
+// commercial buildings and the plaza city. Credits: src/local/credits.js (shown in game).
 //
 // Every model is already in board units, standing on y = 0 and facing +Z. Parts in the player's
 // colour use the glTF material PLAYER_GLOW (or extras.playerGlow): each copy gets its own
@@ -9,15 +9,19 @@
 //   const models = await loadModels(stage);   // null if the files can't be loaded (procedural fallback)
 //   models.pawn(color)        → { body, main, accent, walking(on), tick(dt) }
 //   models.vehicle(type, color) → Object3D (food: truck, cyber: drone, transit: train) | null
-//   models.track(segments, y) → Object3D: the monorail, straight beam pieces and bent corner pieces on pillars
+//   models.track(segments, y) → Object3D: the monorail, straight beam pieces and corner pieces on pillars
 //   models.aptTower(n, color, seed) → Object3D: the apartment building of level n (1..4), with
 //                               userData.height / tint(color); seed (the square) picks its variant
-//   models.snapKit           → the BuildSnap building kit for the plaza skyline (src/local/city-skyline.js):
-//                               { cell, pieces: { role: [[{ geometry, material }], …] } }
-//   models.landmark(kind, color) → Object3D: a Futuristic City building (CityTower, CitySlim, CityStation,
-//                               CitySmall, CityBridge, CityMega, CityDystopia, CityCyberpunk), lit windows in `color`; userData.size
-//   models.roadKit            → { RoadStraight, RoadCross, RoadT, RoadCurve, RoadCrossing, LightPole }: street tiles
-//   models.landmark(…) also gives the Hong Kong blocks (HK1 … HK6) and the filling station (CityPump)
+//   models.commercial(type, level, color) → Object3D: the commercial building of a type (food, cyber,
+//                               data, transit), level 1 or 2, at board scale
+//   models.towerKit          → the building kit for the plaza's towers (src/local/city-skyline.js):
+//                               { cell, pieces: { role: [[{ geometry, material }], …] } } | null (mobile version)
+//   models.landmark(kind, color) → Object3D: a plaza building (CityTower, CitySlim, CityStation, CitySmall,
+//                               CityDystopia, CityCyberpunk, HK1, HK4 … HK6, CityPump), lit windows in
+//                               `color`; userData.size
+//   models.streets           → Object3D: the street network, in board coordinates | null (mobile version)
+//   models.megastructure     → [[{ geometry, material }, …], …]: the core and its modules in the order they
+//                               join (city-megastructure.js), in board coordinates | null (mobile version)
 //   models.life()             → Promise of the street-life library (cars, set pieces, street furniture),
 //                               loaded on demand: { make(kind) → { obj, mixer, clips } } (city-life.js)
 //   models.warmUp(lifeLib)    → Promise: pre-caches every model on the GPU once (loading screen)
@@ -31,7 +35,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { mergeInPlace } from './merge-parts.js';
 import { simplified, lodReady, LOD_LEVELS } from './lod.js';
 import { isMobile } from '../platform.js';
@@ -41,20 +44,16 @@ const BOARD_FILES = {
   pawn: 'pawn-bot.glb',
   truck: 'cargo-truck.glb',
   drone: 'drone.glb',
-  aerotrain: 'aerotrain.glb',
+  monorail: 'monorail.glb',
   apartments: 'apartments.glb',
+  commercial: 'commercial.glb',
 };
 // The plaza city. The mobile version has none, and its app leaves these files out
 // (android/app/build.gradle).
 const CITY_FILES = {
-  snap: 'buildsnap.glb',
-  city: 'city.glb',
-  mega: 'city-mega.glb',
-  dystopia: 'city-dystopia.glb',
-  cyberblock: 'city-cyberpunk.glb',
-  roads: 'roads.glb',
-  hk: 'city-hk.glb',
-  pump: 'city-pump.glb',
+  plaza: 'city-plaza.glb', // landmarks and the tower kit
+  streets: 'city-streets.glb',
+  megastructure: 'city-megastructure.glb',
 };
 const FILES = isMobile ? BOARD_FILES : { ...BOARD_FILES, ...CITY_FILES };
 // Street life (traffic, set pieces, street furniture): loaded with the match (models.life()).
@@ -79,8 +78,9 @@ const LIFE_FIT = {
 const BASE = new URL('../../assets/models/', import.meta.url);
 
 // How strongly each kind of part glows in the player's colour.
-const GLOW = { pawn: 2.2, truck: 1.8, drone: 0.9, train: 1.6, apt: 0.9, city: 1.2 };
-// How far tinted parts (the truck's cargo bag, the train's body) move to the player colour.
+// (city: the city's models, trucks and trains. Brighter ones clip: one player's colour would look like another's.)
+const GLOW = { pawn: 2.2, drone: 0.9, apt: 0.9, city: 1.2 };
+// How far tinted parts (the truck's cargo cover) move to the player colour.
 const TINT = 0.5;
 
 let loading = null;
@@ -180,7 +180,7 @@ async function warmUp(stage, gltf, lib, lifeLib, quality = 'high') {
     for (let n = 1; n <= 4; n++) add(lib.aptTower(n, color, n));
     add(lib.landmark('CityTower', color));
   } catch (err) { console.warn('[models] warm-up sample failed', err); }
-  for (const parts of Object.values(lib.snapKit?.pieces ?? {})) for (const p of parts[0] ?? []) add(new THREE.Mesh(p.geometry, p.material));
+  for (const parts of Object.values(lib.towerKit?.pieces ?? {})) for (const p of parts[0] ?? []) add(new THREE.Mesh(p.geometry, p.material));
   if (lifeLib) for (const kind of lifeLib.kinds) {
     try {
       const m = lifeLib.make(kind);
@@ -345,7 +345,7 @@ function createLibrary(gltf) {
   let ambientOn = false;
   let stageRef = null;
   let looping = false;
-  const part = (g, name) => g.scene.getObjectByName(name);
+  const part = (g, name) => g?.scene.getObjectByName(name);
 
   // ── ambient loop: idle clips while board animations are on ──
   function loop() {
@@ -419,20 +419,20 @@ function createLibrary(gltf) {
   const truckSrc = part(gltf.truck, 'Truck') ?? gltf.truck.scene;
   const droneSrc = gltf.drone.scene;
   const hoverClip = gltf.drone.animations.find((a) => a.name === 'hover') ?? gltf.drone.animations[0];
-  const trainSrc = part(gltf.aerotrain, 'Train');
-  const beamSrc = part(gltf.aerotrain, 'TrackBeam');
-  const pillarSrc = part(gltf.aerotrain, 'TrackPillar');
+  const trainSrc = part(gltf.monorail, 'Train');
+  const beamSrc = part(gltf.monorail, 'TrackBeam');
+  const curveSrc = part(gltf.monorail, 'TrackCurve');
+  const pillarSrc = part(gltf.monorail, 'TrackPillar');
 
   function vehicle(type, color) {
     if (type === 'food') {
-      const { obj } = tinted(truckSrc, color, GLOW.truck);
+      const { obj } = tinted(truckSrc, color, GLOW.city, { baseTint: 0 });
       obj.position.set(0, 0, 0);
       return wrap(obj);
     }
     if (type === 'transit') {
-      const { obj } = tinted(trainSrc, color, GLOW.train, { baseTint: 1 }); // silver body, the stripe along the top glows
+      const { obj } = tinted(trainSrc, color, GLOW.city, { baseTint: 0 });
       obj.position.set(0, 0, 0);
-      obj.rotation.y = Math.PI; // the model's nose points −Z (fan at +Z): turn it so the fan trails
       const g = wrap(obj);
       g.add(highBeams(color));
       return g;
@@ -469,7 +469,7 @@ function createLibrary(gltf) {
     g.fillRect(0, 0, 1, 64);
     return new THREE.CanvasTexture(cv);
   })();
-  const NOSE = { z: 0.5, y: 0.008, x: 0.033 }; // lamp spots on the Aérotrain's nose (board units, nose to +Z)
+  const NOSE = { z: 0.5, y: 0.008, x: 0.033 }; // lamp spots on the train's nose (board units, nose to +Z)
   const BEAM_LEN = 0.75;
   const beamGeo = new THREE.ConeGeometry(0.11, BEAM_LEN, 20, 1, true)
     .translate(0, -BEAM_LEN / 2, 0)     // apex at the origin, opening down −Y …
@@ -498,10 +498,10 @@ function createLibrary(gltf) {
   // ── monorail track ──
   // segments: { line: [a, b] } straight runs (world points, y ignored) and
   // { arc: { center, radius, from, to } } curves (angles in the x/z plane, counter-clockwise),
-  // all at track-top height y. Straight runs are tiled with the model's beam piece; each curve is
-  // the same piece bent round the arc. Pillars stand under every piece, down to y = 0.
+  // all at track-top height y. Straight runs are tiled with the beam piece, stretched a little to
+  // fit; each curve is the curve piece (45°, radius 1.3). A pillar stands under every piece.
   const beamLen = beamSrc?.userData.length ?? 1.2;
-  // Pillar: from its top (under the beam) down `pillarDepth`; stretched to reach y = 0, top kept.
+  // Pillar: its foot is moved to y = 0 by stretching it, its top (under the beam) stays.
   const pillarBox = pillarSrc ? new THREE.Box3().setFromObject(pillarSrc) : null;
   const pillarTop = pillarBox?.max.y ?? -0.07;
   const pillarDepth = pillarBox ? pillarTop - pillarBox.min.y : 0.3;
@@ -512,47 +512,18 @@ function createLibrary(gltf) {
   // Model +Z along `dir` (x/z), at `pos`.
   const facing = (pos, dir) => new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(dir.x, dir.z)), new THREE.Vector3(1, 1, 1));
 
-  // The beam's meshes, finely split along their length, so they can bend.
-  let beamParts = null;
-  function beamMeshes() {
-    if (beamParts) return beamParts;
-    beamSrc.updateMatrixWorld(true);
-    beamParts = [];
-    const fine = new TessellateModifier(beamLen / 16, 8);
-    beamSrc.traverse((o) => {
-      if (!o.isMesh) return;
-      const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
-      beamParts.push({ geo, fine: fine.modify(geo), material: o.material });
-    });
-    return beamParts;
-  }
-
-  // A copy of the beam bent round a curve of `radius` over `span` radians, centred on the origin;
-  // the curve's middle is on +X and runs towards +Z (counter-clockwise seen from above).
-  function bentBeam(geo, radius, span) {
-    const g = geo.clone();
-    const pos = g.attributes.position, nor = g.attributes.normal;
-    const v = new THREE.Vector3(), n = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i);
-      const th = (v.z / beamLen) * span;
-      const rho = radius + v.x;
-      pos.setXYZ(i, rho * Math.cos(th), v.y, rho * Math.sin(th));
-      if (nor) {
-        n.fromBufferAttribute(nor, i);
-        // rotate the normal by the bend: local +Z (along) → tangent, local +X (out) → radial
-        nor.setXYZ(i, n.x * Math.cos(th) - n.z * Math.sin(th), n.y, n.x * Math.sin(th) + n.z * Math.cos(th));
-      }
-    }
-    pos.needsUpdate = true;
-    g.computeBoundingSphere();
-    return g;
+  // A piece's meshes with their place in it baked in.
+  function meshesOf(src) {
+    const out = [];
+    src?.updateMatrixWorld(true);
+    src?.traverse((o) => { if (o.isMesh) out.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), material: o.material }); });
+    return out;
   }
 
   function track(segments, y, { lightColor = '#86efac' } = {}) {
     const group = new THREE.Group();
     const straight = [];   // matrices for straight beam pieces (scaled along z)
-    const arcs = [];       // { radius, span, matrix } for bent pieces
+    const arcs = [];       // matrices for curve pieces
     const pillars = [];    // matrices
     for (const s of segments) {
       if (s.line) {
@@ -570,13 +541,12 @@ function createLibrary(gltf) {
         }
       } else if (s.arc) {
         const { center, radius, from, to } = s.arc;
-        const span = to - from, mid = (from + to) / 2;
-        // rotate the +X-centred bent piece to the arc's middle angle (x/z angle → rotation about Y)
-        const m = new THREE.Matrix4().makeTranslation(center.x, y, center.z).multiply(new THREE.Matrix4().makeRotationY(-mid));
-        arcs.push({ radius, span, matrix: m });
+        const mid = (from + to) / 2;
+        // rotate the +X-centred curve piece to the arc's middle angle (x/z angle → rotation about Y)
+        arcs.push(new THREE.Matrix4().makeTranslation(center.x, y, center.z).multiply(new THREE.Matrix4().makeRotationY(-mid)));
         const c = new THREE.Vector3(center.x + radius * Math.cos(mid), y, center.z + radius * Math.sin(mid));
         const dir = new THREE.Vector3(-Math.sin(mid), 0, Math.cos(mid));
-        pillars.push(facing(c, dir).multiply(pillarStretch(y, 0.5)));
+        pillars.push(facing(c, dir).multiply(pillarStretch(y, 1)));
       }
     }
     const lit = (mat) => {
@@ -595,22 +565,8 @@ function createLibrary(gltf) {
       im.computeBoundingSphere();
       group.add(im);
     };
-    if (beamSrc) {
-      for (const p of beamMeshes()) {
-        instanced(p.geo, p.material, straight);
-        // all curves share radius and span here, so one bent copy serves every corner
-        const kinds = new Map();
-        for (const a of arcs) {
-          const key = `${a.radius.toFixed(3)}:${a.span.toFixed(4)}`;
-          if (!kinds.has(key)) kinds.set(key, { geo: bentBeam(p.fine, a.radius, a.span), mats: [] });
-          kinds.get(key).mats.push(a.matrix);
-        }
-        for (const k of kinds.values()) instanced(k.geo, p.material, k.mats);
-      }
-    }
-    if (pillarSrc) {
-      pillarSrc.updateMatrixWorld(true);
-      pillarSrc.traverse((o) => { if (o.isMesh) instanced(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material, pillars); });
+    for (const [src, mats] of [[beamSrc, straight], [curveSrc, arcs], [pillarSrc, pillars]]) {
+      for (const p of meshesOf(src)) instanced(p.geo, p.material, mats);
     }
     return group;
   }
@@ -660,12 +616,18 @@ function createLibrary(gltf) {
     return g;
   }
 
-  // ── BuildSnap kit: each piece as its geometries (piece-local, board units) and materials ──
-  const snapKit = gltf.snap ? { cell: 0.24, pieces: {} } : null; // null: no plaza city (mobile version)
-  for (const piece of gltf.snap?.scene.children ?? []) {
+  // ── commercial buildings: one model per type and level (ComFood1 …) ──
+  function commercial(type, level, color) {
+    const src = part(gltf.commercial, `Com${type[0].toUpperCase()}${type.slice(1)}${level}`);
+    return src ? wrap(tinted(src, color, GLOW.city, { baseTint: 0 }).obj) : null;
+  }
+
+  // ── tower kit: each piece as its geometries (piece-local, board units) and materials ──
+  const towerKit = gltf.plaza ? { cell: 0.24, pieces: {} } : null; // null: no plaza city (mobile version)
+  for (const piece of gltf.plaza?.scene.children ?? []) {
     const { role, cell } = piece.userData;
     if (!role) continue;
-    snapKit.cell = cell ?? snapKit.cell;
+    towerKit.cell = cell ?? towerKit.cell;
     piece.position.set(0, 0, 0);
     piece.updateMatrixWorld(true);
     const parts = [];
@@ -681,20 +643,12 @@ function createLibrary(gltf) {
         parts.push({ geometry: sub, material: mats[gr.materialIndex] });
       }
     });
-    (snapKit.pieces[role] ??= []).push(parts);
+    (towerKit.pieces[role] ??= []).push(parts);
   }
 
-  // ── Futuristic City landmarks (plaza) ──
+  // ── landmarks (plaza) ──
   const landmarks = {};
-  for (const g of [gltf.city, gltf.mega, gltf.dystopia, gltf.cyberblock, gltf.hk, gltf.pump].filter(Boolean)) for (const n of g.scene.children) if (n.userData.kind) landmarks[n.userData.kind] = n;
-  // Their daylight concrete is near white: darker for the night-time plaza (lit parts stay bright).
-  // The Futuristic City sets are lit for day; the dystopian and cyberpunk blocks are already dark.
-  // The Hong Kong blocks' worn concrete goes darker still, so their glowing windows and signs carry them.
-  const DIM = { CityDystopia: 1, CityCyberpunk: 0.75, CityPump: 0.8, HK1: 0.35, HK2: 0.35, HK3: 0.35, HK4: 0.35, HK5: 0.35, HK6: 0.35 };
-  const dimmed = new Set();
-  for (const [kind, n] of Object.entries(landmarks)) n.traverse((o) => {
-    for (const m of o.isMesh ? [o.material].flat() : []) if (!dimmed.has(m)) { m.color.multiplyScalar(DIM[kind] ?? 0.5); dimmed.add(m); }
-  });
+  for (const n of gltf.plaza?.scene.children ?? []) if (n.userData.kind) landmarks[n.userData.kind] = n;
   for (const n of Object.values(landmarks)) mergeInPlace(n); // parts per material: fewer draw calls
   function landmark(kind, color) {
     const src = landmarks[kind];
@@ -707,14 +661,21 @@ function createLibrary(gltf) {
     return g;
   }
 
-  // ── road kit: street tiles for the plaza (see city-skyline.js for how they are laid) ──
-  const roadKit = {};
-  for (const n of gltf.roads?.scene.children ?? []) if (n.userData.kind) { n.position.set(0, 0, 0); roadKit[n.userData.kind] = n; }
-  // Daylight asphalt and pavements, toned down for the night-time plaza like the buildings.
-  gltf.roads?.scene.traverse((o) => { if (o.isMesh) for (const m of [o.material].flat()) if (!dimmed.has(m)) { m.color.multiplyScalar(0.42); dimmed.add(m); } });
+  // ── streets and megastructure: made for each other, in board coordinates ──
+  const streets = part(gltf.streets, 'Streets') ?? null;
+  // (few triangles over a wide area: always drawn in full, so kerbs and lines stay straight;
+  // no image-based light: it would turn the dark ground grey, and buildings and lights stand out less)
+  streets?.traverse((o) => { if (o.isMesh) { o.geometry.userData.lod = false; o.material.envMapIntensity = 0; } });
+  const modules = [];
+  for (let n = 0; part(gltf.megastructure, `Mega_${n}`); n++) {
+    const src = part(gltf.megastructure, `Mega_${n}`), parts = [];
+    src.updateMatrixWorld(true);
+    src.traverse((o) => { if (o.isMesh) parts.push({ geometry: o.geometry.clone().applyMatrix4(o.matrixWorld), material: o.material }); });
+    modules.push(parts);
+  }
 
   return {
-    pawn, vehicle, track, aptTower, snapKit, landmark, roadKit,
+    pawn, vehicle, track, aptTower, commercial, towerKit, landmark, streets, megastructure: modules.length ? modules : null,
     beamLength: beamLen,
     setAmbient(on, stage) {
       if (stage) stageRef = stage;
