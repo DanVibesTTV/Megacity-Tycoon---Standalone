@@ -6,6 +6,10 @@ gets the version's section from here.
 
 ## [Unreleased]
 
+- **Free camera:** a camera button on the board lets you look at the city from every side. On a PC,
+  hold the left or middle mouse button and drag, or hold **Q** / **E**, to go round the board, and
+  zoom with the mouse wheel. On Android, swipe to go round and pinch to zoom. Press the button again and the
+  camera glides back to its normal place. You can keep playing with it on.
 - **A new city:** every building in the middle of the board is new, made for this game in one neon
   style. A cyberpunk **megastructure** rises at the top and gains a module for every 4 properties
   the players buy, each lit in its owner's colour, with roads running through it. The streets are

@@ -25,6 +25,7 @@ import { createBoardNetworks } from './board-networks.js';
 import { createCommercialView } from './commercial-view.js';
 import { loadModels, prefetchModels, modelProgress } from './models.js';
 import { createLod } from './lod.js';
+import { createFreeCamera } from './free-camera.js';
 import { STREET_DENSITY } from '../settings/display.js';
 import { createCitySkyline } from './city-skyline.js';
 import { createCityLife } from './city-life.js';
@@ -259,6 +260,7 @@ function continueGame(slot) {
 
 let current = null; // { match, view, fx, turnSeat, net (hosting online), client (joined online) }
 let stage = null;
+let freeCam = null;  // the free camera (src/local/free-camera.js)
 let lod = null;      // level of detail for the stage (graphics quality)
 let runToken = 0;
 let picker = null;   // resolves the human's pick for the current decision
@@ -270,6 +272,7 @@ function getStage() {
     stage.sfx = sfx;
     attachStage(stage); // display settings: render resolution, FPS limit
     lod = createLod(stage, getSettings().graphicsQuality);
+    wireFreeCamera();
     wireBoardMouse();
   }
   return stage;
@@ -301,6 +304,8 @@ async function play(match, { net = null, client = null, bench = false } = {}) {
   $('#game').hidden = false;
   $('#winner').hidden = true;
   const st = getStage();
+  freeCam.reset();
+  $('#btn-camera').hidden = bench; // the benchmark moves the camera itself
   st.resize();
   const seats = match.players.map((p) => ({ id: p.seat, name: p.name, color: p.color }));
   // Loading screen: the models are read (usually already done on the menu, see prefetchModels),
@@ -1085,12 +1090,30 @@ function squareInfo(sq) {
     <small>${esc(COM_NAMES[q.type][s.com[sq] - 1])} · ${current.match.game.comActive?.(sq) ? 'working' : 'idle'}</small>` : ''}`;
 }
 
+function wireFreeCamera() {
+  const button = $('#btn-camera');
+  const how = isMobile ? 'Swipe to turn the board, pinch to zoom.' : 'Drag or hold Q / E to turn, mouse wheel to zoom.';
+  let told = false;
+  freeCam = createFreeCamera(stage, {
+    button,
+    slop: isMobile ? 14 : 8,
+    blocked: () => rulesOpen() || settingsOpen() || $('#game').hidden || !!document.querySelector('#credits:not([hidden]), #history:not([hidden])'),
+    onMove: () => { $('#tip').hidden = true; }, // it names the square that was under the mouse
+  });
+  button.title = `Free camera: ${how}`;
+  button.onclick = () => {
+    freeCam.set(!freeCam.active);
+    button.blur(); // Space and Enter keep rolling the dice
+    if (freeCam.active && !told) { told = true; toast(`Free camera: ${how}`); }
+  };
+}
+
 function wireBoardMouse() {
   const el = stage.renderer.domElement;
   const tip = $('#tip');
   let down = null;
   el.addEventListener('pointermove', (e) => {
-    if (!current || isMobile) return; // no hovering with a finger: the stat card shows it all
+    if (!current || isMobile || freeCam.dragging) return; // no hovering with a finger: the stat card shows it all
     const sq = squareAt(e.clientX, e.clientY);
     const clickable = picker && !presenting && sq !== -1 && current.match.optionsForSquare(sq, picker.decision).length > 0;
     const badge = picker && !presenting && stage.pickTap(e.clientX, e.clientY, 0) !== -1;
@@ -1107,6 +1130,7 @@ function wireBoardMouse() {
     if (!down || e.button !== 0) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
+    if (freeCam.used) return; // turned or zoomed the free camera
     if (isMobile) { if (moved <= 14) tapBoard(e.clientX, e.clientY); return; }
     if (moved > 8 || !current || !picker || presenting) return;
     closePopup();
@@ -1285,6 +1309,7 @@ prefetchModels(); // reads the model files while the menu is up, so a match star
 window.megacity = {
   get match() { return current?.match ?? null; },
   get stage() { return stage; },
+  get freeCamera() { return freeCam; },
   get waiting() { return !!picker && !presenting; },
   get music() { return { mode: music.mode, track: music.nowPlaying, time: music.audio?.currentTime ?? 0, volume: music.audio?.volume ?? 0 }; },
   pick,

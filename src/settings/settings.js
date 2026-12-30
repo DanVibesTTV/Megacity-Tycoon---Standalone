@@ -356,7 +356,7 @@ function render() {
       </section>${isMobile ? '' : `
       <section>
         <h3>Keys</h3>
-        <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen · F3 shows the FPS counter · F9 debug mode · F1 opens the rules</p>
+        <p class="settings-hint settings-keys">F10 opens settings · Alt+Enter or F11 switches fullscreen · F3 shows the FPS counter · F9 debug mode · F1 opens the rules · Q and E turn the free camera</p>
       </section>`}
 `,
     streamer: streamerPaneHtml(),
