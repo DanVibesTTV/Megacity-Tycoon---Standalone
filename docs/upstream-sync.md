@@ -40,6 +40,29 @@ The standalone replaces the chat mechanics (see the `local` option in `logic.js`
 If an upstream change touches one of these, the sync ports what it can, keeps the local rule,
 and lists the conflict under "Needs a decision" in the PR. It never overrides a local rule.
 
+## Shared with the stream version (came from here)
+
+Since Twitch-Board-Games PRs #106 and #107 the stream version has these parts too, copied from this repo. They
+are not new upstream: when the sync sees the commits that added them, there is nothing to port.
+
+| Here | Stream version |
+|---|---|
+| rule `commercial`, `COM_NAMES`, the bot personalities in `logic.js`, their text in `rules.js` / `card.js` | the same files |
+| `src/local/commercial-view.js` | `games/megacity/commercial.js` |
+| lane geometry in `src/local/board-networks.js` | `games/megacity/lanes.js` |
+| `src/local/` models, networks, city, traffic, LOD and board-fx modules | `games/megacity/city/`, same file names |
+| `assets/models/`, `assets/emotes/` | `games/megacity/models/`, `games/megacity/emotes/` |
+
+Differences that stay on each side, never port them over the local version:
+
+- `local: false` in the stream version's `DEFAULT_RULES`, and its chat wording (Glitch and Council texts, "chat picked").
+- `games/megacity/bots.js` (`!bg botlevel`), the `!commercial` branch of `command()`, `looks` in the manifest.
+- `games/megacity/city/index.js` and the renderer code that creates the city itself (here `src/local/app.js` does).
+- `models.js`: the stream version loads street life only when its City life look is on, and has no `isMobile`.
+
+A later upstream change to one of these shared parts (a new price, a bot fix, a city fix) is ported as usual,
+into the file in the left column.
+
 ## Rules showcase text keeps the standalone wording
 
 The rule text the showcase shows comes from `games/megacity/rules.js`; the showcase UI text
@@ -56,11 +79,11 @@ The rule text the showcase shows comes from `games/megacity/rules.js`; the showc
 - `tests/megacity-rules.test.mjs` fails on chat, viewer or `!command` wording in the local rulebook;
   keep it passing rather than loosening it.
 
-## Commercial buildings are standalone
+## Commercial buildings started here
 
 The rule `commercial` in `games/megacity/logic.js` (with `COM_NAMES`, `comActive`, `comOptions`,
 `doCommercial`, the `pickCom` phase, build-menu option 7, the bot's commercial candidates, and the
-`com` / `comPermits` state) is the standalone's own; so are its rulebook section in `rules.js`, the
+`com` / `comPermits` state) started in the standalone; so did its rulebook section in `rules.js`, the
 card rows in `card.js` and the inner-ring view `src/local/commercial-view.js`. Upstream changes to
 fees, takeovers, selling, trading or net worth must keep the building in them (fee: the tier bonus
 × `comMult`; prices: + the building's cost). `showDecision` in `renderer.js` lights the `pickCom` squares, for a permit
