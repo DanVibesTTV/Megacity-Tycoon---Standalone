@@ -232,7 +232,8 @@ span.swatch { display: inline-block; }
 .mobile body { user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
 .mobile input { user-select: text; -webkit-user-select: text; }
 .mobile #stage { touch-action: none; }
-.mobile #tip, .mobile kbd { display: none; }
+.mobile #tip, .mobile kbd:not(.num) { display: none; }
+.mobile kbd.num { display: inline-block; background: var(--c); border-color: transparent; border-radius: 9px; color: #fff; font-weight: 700; }
 .mobile #menu, .mobile #winner { padding: 10px; }
 .mobile .menu-card { padding: 18px 16px; }
 .mobile .menu-card h1 { font-size: 30px; padding-right: 48px; }

@@ -958,7 +958,7 @@ export function createRenderer(stage, { seats, networks = true, models = null, s
       const squareOf = (o) => {
         switch (d.kind) {
           case 'pickBuild': case 'tradeWant': case 'tradeGive': case 'transit': case 'glitchTeleport': return typeof o.data === 'number' ? o.data : null;
-          case 'pickSell': case 'debt': return o.data?.i ?? null;
+          case 'pickSell': case 'debt': case 'pickCom': return o.data?.i ?? null;
           default: return null;
         }
       };
@@ -966,14 +966,17 @@ export function createRenderer(stage, { seats, networks = true, models = null, s
         if (o.hidden || o.disabled) return;
         let sq = squareOf(o);
         if ((d.kind === 'buy' || d.kind === 'takeover') && n === 0) sq = state.pending?.sq ?? null;
-        if (sq != null) {
+        // A commercial permit lights every square it would work on (standalone).
+        const squares = sq != null ? [sq] : d.kind === 'pickCom' ? o.squares ?? [] : [];
+        for (const sq of squares) {
           const f = squareFrame(sq);
           const ring = flatMesh(shapeFrom(squarePolygon(sq)), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, depthWrite: false }), TOP + 0.015);
           ring.renderOrder = 4;
           root.add(ring);
           decor.push(ring);
           badgeAt(v3(f.badge, TOP + 1.25), n + 1, color, [ring], targets);
-        } else if (d.kind === 'permit' && typeof o.data === 'number') {
+        }
+        if (d.kind === 'permit' && typeof o.data === 'number') {
           const pl = districtPlate(o.data);
           badgeAt(v3(pl.center, TOP + 0.9), n + 1, color, [], targets);
         }

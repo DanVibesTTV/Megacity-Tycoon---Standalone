@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Match, MODES, squareOf } from '../src/local/match.js';
+import { Match, MODES, squaresOf } from '../src/local/match.js';
 import { SaveSlots } from '../src/local/saves.js';
 
 const bots = (n) => Array.from({ length: n }, (_, k) => ({ name: `B${k}`, bot: true }));
@@ -73,7 +73,7 @@ test('disabled options are refused, hidden square shortcuts are allowed', () => 
     if (bad !== -1) assert.throws(() => m.choose(bad));
     if (d.kind === 'build') {
       for (const sq of m.clickableSquares(d)) {
-        for (const o of m.optionsForSquare(sq, d)) assert.equal(squareOf(d, d.options[o.index], o.index, m.state), sq);
+        for (const o of m.optionsForSquare(sq, d)) assert.ok(squaresOf(d, d.options[o.index], o.index, m.state).includes(sq));
       }
       if (m.clickableSquares(d).size) sawBuild = true;
     }
