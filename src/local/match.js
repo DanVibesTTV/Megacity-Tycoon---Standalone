@@ -162,7 +162,7 @@ export class Match {
     const out = [];
     d.options.forEach((o, index) => {
       if (o.disabled) return;
-      if (squareOf(d, o, index, this.state) !== sq) return;
+      if (!squaresOf(d, o, index, this.state).includes(sq)) return;
       const it = o.data?.act === 'sell' ? o.data.item : null;
       const label = it ? `Sell ${it.kind === 'apt' ? 'an apartment' : 'the property'} (+${it.value} cr)` : o.label;
       out.push({ index, label, hidden: !!o.hidden });
@@ -176,8 +176,7 @@ export class Match {
     if (!d) return set;
     d.options.forEach((o, index) => {
       if (o.disabled) return;
-      const sq = squareOf(d, o, index, this.state);
-      if (sq != null) set.add(sq);
+      for (const sq of squaresOf(d, o, index, this.state)) set.add(sq);
     });
     return set;
   }
@@ -305,6 +304,13 @@ export function publicState(state) {
 function noRng() {
   const no = () => { throw new Error('a mirrored game cannot draw random numbers'); };
   return { seed: 0, next: no, int: no, pick: no, getState: () => 0, setState: () => {} };
+}
+
+// All the squares option o is about: a commercial permit has several, the rest one or none.
+export function squaresOf(d, o, n, state) {
+  if (d.kind === 'pickCom' && o.squares) return o.squares;
+  const sq = squareOf(d, o, n, state);
+  return sq == null ? [] : [sq];
 }
 
 // Which board square option o (index n) of decision d is about, or null.

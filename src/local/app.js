@@ -899,7 +899,9 @@ function renderDecision(d, { busy = false } = {}) {
     // Lying down, a phone's button shows only the name (app.css) and a tap opens the rest, also for
     // what can't be chosen now. The build menu's entries are short, and most only open the next list.
     const more = isMobile && mine && d.kind !== 'build' ? splitChoice(label) : null;
-    if (more) return `<button class="opt more ${o.disabled ? 'off' : ''}" data-i="${i}"><span class="full">${esc(label)}</span><span class="name">${esc(more.name)}</span></button>`;
+    // The board's number badge, on phones too in the commercial list: a permit's number is on several squares.
+    const num = isMobile && d.kind === 'pickCom' && match.clickableSquares({ ...d, options: [o] }).size ? `<kbd class="num">${i + 1}</kbd> ` : '';
+    if (more) return `<button class="opt more ${o.disabled ? 'off' : ''}" data-i="${i}"><span class="full">${num}${esc(label)}</span><span class="name">${num}${esc(more.name)}</span></button>`;
     return `<button class="opt" data-i="${i}" ${o.disabled || !mine ? 'disabled' : ''}>${key}<span>${esc(label)}</span></button>`;
   }).join('');
   let hint = '';
@@ -1061,6 +1063,15 @@ function squareAt(clientX, clientY) {
   return polys.findIndex((pts) => inside([hit.x, hit.z], pts));
 }
 
+// Screen point (client px) of a square's centre.
+function screenOf(sq) {
+  const pts = polys[sq];
+  const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
+  const v = new THREE.Vector3(c[0], BOARD_TOP, c[1]).project(stage.camera);
+  const r = stage.renderer.domElement.getBoundingClientRect();
+  return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+}
+
 function squareInfo(sq) {
   const q = SQUARES[sq];
   if (!current) return '';
@@ -1121,7 +1132,10 @@ function tapBoard(x, y) {
   const badge = picker && !presenting ? stage.pickTap(x, y, 0) : -1;
   if (badge !== -1) {
     const d = picker.decision;
-    sq = [...current.match.clickableSquares(d)].find((i) => current.match.optionsForSquare(i, d).some((o) => o.index === badge)) ?? -1;
+    // Several squares can share a number (a commercial permit): the one nearest the tap.
+    const away = (i) => { const p = screenOf(i); return Math.hypot(p.x - x, p.y - y); };
+    sq = [...current.match.clickableSquares(d)].filter((i) => current.match.optionsForSquare(i, d).some((o) => o.index === badge))
+      .sort((a, b) => away(a) - away(b))[0] ?? -1;
     if (sq === -1) { pick(badge); return; }
   }
   if (sq === -1) sq = squareAt(x, y);
@@ -1275,12 +1289,5 @@ window.megacity = {
   get music() { return { mode: music.mode, track: music.nowPlaying, time: music.audio?.currentTime ?? 0, volume: music.audio?.volume ?? 0 }; },
   pick,
   squareAt: (x, y) => (stage ? squareAt(x, y) : -1),
-  // Screen point (client px) of a square's centre.
-  screenOf(sq) {
-    const pts = polys[sq];
-    const c = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
-    const v = new THREE.Vector3(c[0], BOARD_TOP, c[1]).project(stage.camera);
-    const r = stage.renderer.domElement.getBoundingClientRect();
-    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
-  },
+  screenOf,
 };

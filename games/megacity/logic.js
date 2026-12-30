@@ -284,7 +284,9 @@ export function createGame({ seats, rng, rules = {}, saved = null }) {
       const tr = tier(g, t);
       const have = comSquares(g, t);
       if (!s.comPermits[g][k]) {
-        if (tr >= 2 || have.length) out.push({ label: `${TYPE_NAMES[t]} commercial permit (${R.comPermitCost})`, data: { act: 'comPermit', t }, disabled: P(g).cash < R.comPermitCost });
+        // squares: where the permit would work, for the board to light up (the idle building's square if there is one).
+        const squares = have.length ? have : TYPE_SQUARES[t].filter((i) => s.owner[i] === g);
+        if (tr >= 2 || have.length) out.push({ label: `${TYPE_NAMES[t]} commercial permit (${R.comPermitCost})`, data: { act: 'comPermit', t }, squares, disabled: P(g).cash < R.comPermitCost });
         return;
       }
       if (tr < 2) return;

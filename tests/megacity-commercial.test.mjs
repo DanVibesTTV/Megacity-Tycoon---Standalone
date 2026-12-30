@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, TYPE_SQUARES, SQUARES, DEFAULT_RULES } from '../games/megacity/logic.js';
 import { createRng } from '../core/rng.js';
-import { squareOf } from '../src/local/match.js';
+import { squareOf, squaresOf } from '../src/local/match.js';
 
 const R = DEFAULT_RULES;
 function game() {
@@ -145,4 +145,17 @@ test('bots build commercial buildings and finish their games', () => {
     assert.equal(g.decision(), null, `seed ${seed} did not finish`);
   }
   assert.ok(built > 0);
+});
+
+test('the commercial list knows the squares of a permit (all it works on) and of a building', () => {
+  const { g, s } = game();
+  foodTier(s, 0, 4, 2);
+  pick(g, (o) => o.alias === 'commercial');
+  const squares = (act) => { const d = g.decision(); return d.options.flatMap((o, n) => (o.data?.act === act ? [squaresOf(d, o, n, s)] : [])); };
+  assert.deepEqual(squares('comPermit'), [food.slice(0, 4)]);
+  s.com[food[1]] = 1; // an idle building from an earlier owner: the permit puts that one to work
+  assert.deepEqual(squares('comPermit'), [[food[1]]]);
+  s.com[food[1]] = 0;
+  s.comPermits[0][0] = true;
+  assert.deepEqual(squares('com'), food.slice(0, 4).map((i) => [i]));
 });

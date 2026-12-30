@@ -63,7 +63,8 @@ The rule `commercial` in `games/megacity/logic.js` (with `COM_NAMES`, `comActive
 `com` / `comPermits` state) is the standalone's own; so are its rulebook section in `rules.js`, the
 card rows in `card.js` and the inner-ring view `src/local/commercial-view.js`. Upstream changes to
 fees, takeovers, selling, trading or net worth must keep the building in them (fee: the tier bonus
-× `comMult`; prices: + the building's cost). See docs/commercial-buildings.md.
+× `comMult`; prices: + the building's cost). `showDecision` in `renderer.js` lights the `pickCom` squares, for a permit
+all of its option's `squares`: keep that when porting. See docs/commercial-buildings.md.
 
 ## The mobile version is standalone
 
