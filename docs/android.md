@@ -43,8 +43,12 @@ GitHub builds it too: **Actions → Build Android app**, then Artifacts on the r
 installs the app on an emulator and plays a little (`tools/android/smoke-test.mjs`).
 
 **Version:** online games need the same first two version numbers on every device, so the APK takes the
-number of the newest `v*` release tag (or `-PgameVersion=0.2.0`). Build a new APK at least after each
-PC release that raises the middle number (0.2.x to 0.3.0).
+number of the newest `v*` release tag (or `-PgameVersion=0.2.0`).
+
+**Releases:** when a release is published, `.github/workflows/release-android.yml` builds the APK with the
+release's number, signs it and attaches it as `Megacity-Tycoon-<version>.apk`. It needs the two secrets
+below; without them the release gets no APK. To redo one: **Actions → Release Android app → Run workflow**
+with the release's tag.
 
 **Signing:** Android only installs an update over the game if it has the same signature, so always use
 the same keystore (alias `megacity`). It must never be committed: this repository is public. For

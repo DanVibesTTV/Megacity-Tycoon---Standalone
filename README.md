@@ -108,7 +108,8 @@ label after the merge updates the draft. A tag or text you type into the draft y
 **Release** workflow then builds the installer with that version number and attaches it, with
 `latest.yml`, to the release; installed games find it once that finishes (about 5 minutes). Empty
 release text is filled from the version's `CHANGELOG.md` section, if there is one. To redo a
-release: **Actions → Release → Run workflow** with its tag.
+release: **Actions → Release → Run workflow** with its tag. The signed Android app is attached the same
+way by **Release Android app** ([docs/android.md](docs/android.md)).
 
 **itch.io:** the same workflow also uploads the installer to the itch.io page (channel `windows`,
 version from the tag) with [butler](https://itch.io/docs/butler/), once the repository has the
