@@ -90,8 +90,21 @@ Nothing is checked or downloaded unless the player asks. Offline it says so and 
 The code is `desktop/updater.js` ([electron-updater](https://www.electron.build/auto-update)) and
 `src/settings/updates.js`.
 
-**Releasing a version:** on GitHub, **Releases → Draft a new release**, create a new tag such as
-`v0.2.0`, write what changed (players see this text in the game) and **Publish release**. The
+**Version numbers** count up by themselves. After every merge to `main`, the **Next version**
+workflow (`tools/next-version.mjs`) keeps one draft on the Releases page with the next number and the
+list of merged pull requests:
+
+- **last number** (0.2.0 → 0.2.1): fixes and small changes. This is the default.
+- **middle number** (0.2.1 → 0.3.0): a pull request has the label **`feature`**, or it changed the rules
+  or online play (`ONLINE_FILES` in `src/net/version.js`). Versions with the same first two numbers can
+  play online together.
+- **first number** (1.0.0): never automatic. Type the tag `v1.0.0` into the draft.
+
+Pull requests that change nothing in the game (docs, tests, tools) don't count. Adding or removing the
+label after the merge updates the draft. A tag or text you type into the draft yourself is kept.
+
+**Releasing a version:** on GitHub, open **Releases**, press the pencil on the draft, check the text
+(players see it in the game) and **Publish release**. The
 **Release** workflow then builds the installer with that version number and attaches it, with
 `latest.yml`, to the release; installed games find it once that finishes (about 5 minutes). Empty
 release text is filled from the version's `CHANGELOG.md` section, if there is one. To redo a
