@@ -7,7 +7,7 @@ import { checkStreetPlan } from '../tools/models/street-plan-check.mjs';
 import { FOLDERS, sourceFiles, specFor, checkModel } from '../tools/models/model-spec.mjs';
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
-const BUILT = { plaza: 'city-plaza.glb', commercial: 'commercial.glb', monorail: 'monorail.glb' };
+const BUILT = { plaza: 'city-plaza.glb', commercial: 'commercial.glb', monorail: 'monorail.glb', 'apartments-new': 'apartments.glb' };
 
 for (const [folder, out] of Object.entries(BUILT)) {
   test(`models-src/${folder}: every model meets the spec and is in ${out}`, async () => {
@@ -18,7 +18,7 @@ for (const [folder, out] of Object.entries(BUILT)) {
       assert.equal(specFor(name)?.folder, folder, name);
       assert.deepEqual(checkModel(name, await io.read(file)), [], name);
     }
-    assert.deepEqual(names.sort(), files.map((f) => f.name).sort(), 'run: node tools/models/build-models.mjs - plaza,commercial,monorail');
+    assert.deepEqual(names.sort(), files.map((f) => f.name).sort(), 'run: npm run models');
   });
 }
 

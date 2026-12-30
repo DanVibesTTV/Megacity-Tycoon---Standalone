@@ -153,12 +153,12 @@ decision kind, make sure bots can answer it (`tests/simulate-rest.test.mjs` play
 ## 3D models are standalone
 
 `games/megacity/renderer.js` takes an optional `models` (from `src/local/models.js`) in
-`createRenderer`. With it, pawns come from `modelPawn()` (the BOT BLAST model; same `userData` keys
+`createRenderer`. With it, pawns come from `modelPawn()` (`pawn-bot.glb`; same `userData` keys
 as `makePawn`, plus `model`), `move` events walk the pawn square by square (`walkPath()`) instead of
-hopping, and `setTower()` shows one whole apartment building per level (`aptTower(n, color, square)`, swapped as
+hopping, five or six pawns on one square stand on six places (`spot()`), and `setTower()` shows one whole apartment building per level (`aptTower(n, color, square)`, swapped as
 the tower grows, recoloured through `userData.tint`). `createRenderer({ skyline: false })` skips the plaza's box towers
 (`buildSkyline()`); `src/local/city-skyline.js` builds the plaza from the city's own models instead. Keep these hooks when porting renderer changes; without `models` the renderer
-behaves exactly like upstream. The models, their credits and how they are built:
+behaves exactly like upstream. The models and how they are built:
 `assets/models/CREDITS.md`.
 
 ## Bot personalities are standalone

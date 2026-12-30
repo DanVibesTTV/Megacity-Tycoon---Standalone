@@ -1,51 +1,30 @@
-// Builds the game's 3D models (assets/models/*.glb): the city's own from models-src/, the others from
-// a downloaded asset pack.
+// Builds the game's 3D models (assets/models/*.glb) from their sources in models-src/:
 //
-//   node tools/models/build-models.mjs - plaza,commercial,monorail,street,megastructure,streets
-//   npm run models -- "path/to/Megacity Tycoon 3D-assets"
+//   npm run models                          # all of them
+//   npm run models -- plaza,cars            # only these jobs (JOBS below)
 //
-// The pack itself (≈ 500 MB of 4K textures) is not in the repo. This script turns each of its models
-// into a small, game-ready glTF binary:
-//   - textures resized (512–1024 px) and stored as WebP
-//   - meshes simplified and welded; unused data pruned
-//   - scaled to board units, standing on y = 0, facing +Z, centred on x/z
-//   - parts the game recolours per player merged into one material named PLAYER_GLOW
-//     (emissive white; the game sets its emissive colour), emissive masks made greyscale
-//   - split into the named parts the game assembles (billboards, posters)
-// Plain glTF 2.0 + EXT_texture_webp only, no Draco/Meshopt, so another engine (Godot) can import
-// the same files. Credits and licences: assets/models/CREDITS.md (also shown in game).
+// Every model is made for this game: one .glb per model in models-src/<folder>/, at board scale (made by
+// the generate scripts next to them), checked against model-spec.mjs here. The build puts models that
+// are loaded together in one file with one copy of each material, and welds and prunes them. Materials
+// named PLAYER_GLOW get their colour from the game, per player.
+// Plain glTF 2.0, no Draco/Meshopt, so another engine (Godot) can import the same files.
+// Who made what: assets/models/CREDITS.md.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import sharp from 'sharp';
-import { MeshoptSimplifier } from 'meshoptimizer';
 import { NodeIO, Document } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
-import { dedup, prune, weld, simplify, textureCompress, resample, getBounds, join, normals, compactPrimitive, transformMesh, metalRough, mergeDocuments } from '@gltf-transform/functions';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dedup, prune, weld, resample, getBounds, join, transformMesh, mergeDocuments } from '@gltf-transform/functions';
 import * as THREE from '../../vendor/three/three.module.js';
-import { lowPolyCar } from './low-poly-car.mjs';
 import { sourceFiles, checkModel } from './model-spec.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.resolve(here, '../../assets/models');
-const SRC = process.argv[2];
-// These need no pack: they use assets/models and models-src.
-const NO_PACK = ['lowcars', 'apartments', 'plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets'];
-if (!process.argv[3]?.split(',').every((j) => NO_PACK.includes(j)) && (!SRC || !fs.existsSync(SRC))) {
-  console.error('Usage: npm run models -- "<folder of the unzipped Megacity Tycoon 3D-assets pack>"');
-  process.exit(1);
-}
 fs.mkdirSync(OUT, { recursive: true });
-fs.mkdirSync(path.join(OUT, 'licenses'), { recursive: true });
-
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
-await MeshoptSimplifier.ready;
 
 // ── helpers ──
-
-const M4 = (arr) => new THREE.Matrix4().fromArray(arr);
-const worldOf = (node) => M4(node.getWorldMatrix());
 
 // Every node under the scene, parents first.
 function walk(scene) {
@@ -53,23 +32,6 @@ function walk(scene) {
   const visit = (n) => { out.push(n); n.listChildren().forEach(visit); };
   scene.listChildren().forEach(visit);
   return out;
-}
-const ancestors = (node) => {
-  const out = [];
-  for (let p = node.getParentNode(); p; p = p.getParentNode()) out.push(p);
-  return out;
-};
-
-// Puts all of the scene's roots under one new node carrying `matrix`.
-function wrap(doc, name, matrix) {
-  const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
-  const root = doc.createNode(name);
-  const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
-  matrix.decompose(p, q, s);
-  root.setTranslation(p.toArray()).setRotation(q.toArray()).setScale(s.toArray());
-  for (const n of scene.listChildren()) { scene.removeChild(n); root.addChild(n); }
-  scene.addChild(root);
-  return root;
 }
 
 // Bakes every node's world transform into its vertex data (static models only), so nodes can be
@@ -102,23 +64,6 @@ function deepCloneMesh(doc, mesh) {
   return m;
 }
 
-// Static model → named groups at the scene root: groups = { name: (meshNode) => boolean }.
-// Mesh nodes that match no group are dropped.
-function regroup(doc, groups) {
-  const scene = doc.getRoot().listScenes()[0];
-  const meshNodes = walk(scene).filter((n) => n.getMesh());
-  const out = {};
-  for (const name of Object.keys(groups)) out[name] = doc.createNode(name);
-  for (const n of meshNodes) {
-    const name = Object.keys(groups).find((g) => groups[g](n));
-    n.getParentNode()?.removeChild(n);
-    if (name) out[name].addChild(n);
-  }
-  for (const n of scene.listChildren()) scene.removeChild(n);
-  for (const g of Object.values(out)) scene.addChild(g);
-  return out;
-}
-
 function boundsOf(nodes) {
   const box = new THREE.Box3();
   for (const n of nodes) {
@@ -134,181 +79,58 @@ function shift(node, dx, dy, dz) {
   node.traverse((n) => { if (n.getMesh()) transformMesh(n.getMesh(), m); });
 }
 
-// Emissive textures as greyscale, so tinting them with a player colour gives that colour.
-async function greyEmissive(doc) {
-  const done = new Set();
-  for (const m of doc.getRoot().listMaterials()) {
-    const t = m.getEmissiveTexture();
-    if (!t || done.has(t)) continue;
-    done.add(t);
-    t.setImage(new Uint8Array(await sharp(Buffer.from(t.getImage())).greyscale().normalise().png().toBuffer())).setMimeType('image/png');
-  }
-}
-
-// An emissive mask from the base colour: light, unsaturated pixels (painted trim) glow.
-async function maskFromBase(doc, mat, test) {
-  const tex = mat.getBaseColorTexture();
-  const { data, info } = await sharp(Buffer.from(tex.getImage())).resize(512, 512).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const out = Buffer.alloc(info.width * info.height);
-  for (let i = 0; i < out.length; i++) out[i] = test(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]) ? 255 : 0;
-  const png = await sharp(out, { raw: { width: info.width, height: info.height, channels: 1 } }).blur(0.6).png().toBuffer();
-  const mask = doc.createTexture('PLAYER_GLOW_mask').setImage(new Uint8Array(png)).setMimeType('image/png');
-  mat.setEmissiveTexture(mask).setEmissiveFactor([1, 1, 1]).setName('PLAYER_GLOW').setExtras({ playerGlow: true, masked: true });
-}
-
-async function finish(doc, file, { size = 512, ratio = 0.5, error = 0.001, joinMeshes = false, heavy = Infinity, skinned = false, keepAttributes = false } = {}) {
-  // Very dense parts are often flat-shaded (a vertex per face corner), which the simplifier
-  // can't reduce: drop their normals so they weld, and recompute them afterwards.
-  const dense = new Set();
-  for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
-    const tris = (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION').getCount()) / 3;
-    if (tris > heavy && !prim.getAttribute('JOINTS_0')) { prim.setAttribute('NORMAL', null); dense.add(prim); }
-  }
-  const steps = [dedup(), prune({ keepAttributes }), resample(), weld()];
-  if (ratio < 1) steps.push(simplify({ simplifier: MeshoptSimplifier, ratio, error }));
-  if (dense.size) steps.push(normals({ overwrite: false }), weld());
-  if (joinMeshes) steps.push(join({ keepNamed: false }));
-  // What the simplifier still couldn't reduce (texture seams everywhere): cluster it, after the
-  // join so merged parts are counted whole.
-  if (Number.isFinite(heavy)) steps.push(() => {
-    for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
-      const idx = prim.getIndices();
-      if (!idx || idx.getCount() / 3 <= heavy || (prim.getAttribute('JOINTS_0') && !skinned)) continue;
-      const [out] = MeshoptSimplifier.simplifySloppy(new Uint32Array(idx.getArray()), new Float32Array(prim.getAttribute('POSITION').getArray()), 3, null, Math.floor(heavy / 2) * 3, 0.01);
-      prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(out).setBuffer(idx.getBuffer()));
-      compactPrimitive(prim);
-    }
-  });
-  steps.push(prune({ keepAttributes }), textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [size, size], quality: 82 }));
+async function finish(doc, file, { joinMeshes = false } = {}) {
+  const steps = [dedup(), prune({ keepAttributes: true }), resample(), weld()]; // (keepAttributes: the billboards' texture coordinates)
+  if (joinMeshes) steps.push(join({ keepNamed: false }), prune({ keepAttributes: true }));
   await doc.transform(...steps);
-  doc.createExtension(EXTTextureWebP).setRequired(true);
-  // Unused texture coordinate sets, and tangents (normal maps work without them in three.js and Godot)
-  for (const prim of doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())) {
-    for (const sem of ['TEXCOORD_1', 'TEXCOORD_2', 'TEXCOORD_3', 'TANGENT']) if (prim.getAttribute(sem)) prim.setAttribute(sem, null);
-  }
-  await doc.transform(prune({ keepAttributes }));
   const bytes = await io.writeBinary(doc);
   fs.writeFileSync(path.join(OUT, file), bytes);
-  console.log(`${file}: ${(bytes.length / 1024 / 1024).toFixed(2)} MB`);
+  console.log(`${file}: ${(bytes.length / 1024).toFixed(0)} KB`);
 }
 
-function copyLicense(folder, as) {
-  fs.copyFileSync(path.join(SRC, folder, 'license.txt'), path.join(OUT, 'licenses', `${as}.txt`));
-}
-
-// Disposing an Animation leaves its samplers (and their keyframe data) behind: drop them too.
-function dropAnimation(a) {
-  for (const c of a.listChannels()) c.dispose();
-  for (const sm of a.listSamplers()) { sm.getInput()?.dispose(); sm.getOutput()?.dispose(); sm.dispose(); }
-  a.dispose();
-}
-
-const rotY = (deg) => new THREE.Matrix4().makeRotationY(THREE.MathUtils.degToRad(deg));
-
-// ── Pawn: BOT BLAST R-325 (rigged) ──
-// Lights recoloured per player (emissive textures in grey), an idle clip ('idle', from the
-// model) and a walk cycle ('walk', generated here on the leg, arm and spine bones).
-async function buildPawn() {
-  const folder = 'free_character_bot_blast_r-325_by_oscar_creativo';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  await greyEmissive(doc);
-  for (const m of doc.getRoot().listMaterials()) {
-    m.setExtension('KHR_materials_emissive_strength', null);
-    if (m.getEmissiveTexture()) m.setEmissiveFactor([1, 1, 1]).setExtras({ playerGlow: true, masked: true });
-  }
-  const scene = doc.getRoot().listScenes()[0];
-  const byName = (re) => walk(scene).find((n) => re.test(n.getName()));
-  const posOf = (n) => new THREE.Vector3().setFromMatrixPosition(worldOf(n));
-  // Facing: the character's left is +x when it faces +z.
-  const left = posOf(byName(/L_Thigh/)).sub(posOf(byName(/R_Thigh/))).setY(0).normalize();
-  const up = new THREE.Vector3(0, 1, 0);
-  const fwd = new THREE.Vector3().crossVectors(left, up).normalize();
-  const turn = Math.atan2(fwd.x, fwd.z); // angle of fwd from +z
-  const idle = doc.getRoot().listAnimations()[0];
-  idle?.setName('idle');
-
-  // Walk cycle: rotations about the character's left axis, added to each bone's rest pose.
-  const T = 0.8, N = 24;
-  const deg = THREE.MathUtils.degToRad;
-  const times = Array.from({ length: N + 1 }, (_, k) => (k / N) * T);
-  const swing = (ph) => Math.sin(ph);
-  const bones = {
-    L_Thigh: (ph) => -deg(32) * swing(ph),
-    R_Thigh: (ph) => deg(32) * swing(ph),
-    L_Calf: (ph) => deg(8 + 55 * Math.max(0, Math.cos(ph)) ** 1.5),
-    R_Calf: (ph) => deg(8 + 55 * Math.max(0, Math.cos(ph + Math.PI)) ** 1.5),
-    L_Foot: (ph) => -deg(12 * Math.max(0, Math.cos(ph))),
-    R_Foot: (ph) => -deg(12 * Math.max(0, Math.cos(ph + Math.PI))),
-    L_Upperarm: (ph) => deg(24) * swing(ph),
-    R_Upperarm: (ph) => -deg(24) * swing(ph),
-    L_Forearm: (ph) => -deg(22 + 10 * Math.max(0, -Math.sin(ph))),
-    R_Forearm: (ph) => -deg(22 + 10 * Math.max(0, Math.sin(ph))),
-    Spine01: () => deg(6),
-  };
-  const anim = doc.createAnimation('walk');
-  const buffer = doc.getRoot().listBuffers()[0];
-  const input = doc.createAccessor().setType('SCALAR').setArray(new Float32Array(times)).setBuffer(buffer);
-  for (const [key, fn] of Object.entries(bones)) {
-    const bone = byName(new RegExp(`CC_Base_${key}_`));
-    if (!bone) throw new Error(`no bone ${key}`);
-    const wq = new THREE.Quaternion();
-    worldOf(bone).decompose(new THREE.Vector3(), wq, new THREE.Vector3());
-    const axis = left.clone().applyQuaternion(wq.clone().invert()).normalize();
-    const rest = new THREE.Quaternion(...bone.getRotation());
-    const out = [];
-    for (const t of times) {
-      const q = rest.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, fn((t / T) * Math.PI * 2)));
-      out.push(q.x, q.y, q.z, q.w);
+// ── the models in models-src/<folder>/ ──
+// pick: which of the folder's models go in this file (all of them when left out). The geometry is taken as
+// it is.
+async function buildSources(folder, out, pick = /./) {
+  const doc = new Document();
+  doc.createBuffer();
+  const target = doc.createScene(folder);
+  doc.getRoot().setDefaultScene(target);
+  for (const { name, file } of sourceFiles(folder)) {
+    if (!pick.test(name)) continue;
+    const src = await io.read(file);
+    const problems = checkModel(name, src);
+    if (problems.length) throw new Error(`${name}: ${problems.join('; ')}`);
+    const scenes = new Set(doc.getRoot().listScenes());
+    mergeDocuments(doc, src);
+    for (const sc of doc.getRoot().listScenes()) {
+      if (scenes.has(sc)) continue;
+      for (const n of sc.listChildren()) { sc.removeChild(n); target.addChild(n); }
+      sc.dispose();
     }
-    const output = doc.createAccessor().setType('VEC4').setArray(new Float32Array(out)).setBuffer(buffer);
-    const sampler = doc.createAnimationSampler().setInput(input).setOutput(output).setInterpolation('LINEAR');
-    anim.addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(bone).setTargetPath('rotation').setSampler(sampler));
   }
-
-  // Scale: 1.3 board units tall, feet on y = 0, facing +Z.
-  const box = boundsOf(scene.listChildren());
-  const height = box.max.y - box.min.y;
-  const s = 1.3 / height;
-  const c = box.getCenter(new THREE.Vector3());
-  const m = new THREE.Matrix4().makeRotationY(-turn).multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
-  const root = wrap(doc, 'Pawn', m);
-  root.setExtras({ credit: 'bot-blast' });
-  await finish(doc, 'pawn-bot.glb', { size: 512, ratio: 0.2, error: 0.004 });
-  copyLicense(folder, 'bot-blast-r-325');
+  const [buffer, ...others] = doc.getRoot().listBuffers();
+  for (const a of doc.getRoot().listAccessors()) a.setBuffer(buffer);
+  for (const b of others) b.dispose();
+  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'PLAYER_GLOW') m.setExtras({ playerGlow: true });
+  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'TRACK_LIGHT') m.setExtras({ trackLight: true });
+  // the game stretches the beam from its length to the board's sides (1.255 × 6 per side)
+  for (const n of target.listChildren()) if (n.getName() === 'TrackBeam') n.setExtras({ ...n.getExtras(), length: 1.255 });
+  await finish(doc, out); // (its dedup step leaves one copy of each material)
 }
 
-// ── Animated drone (cybernetics lane) ──
-async function buildDrone() {
-  const folder = 'animated_drone';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) if (a.getName() !== 'hover') dropAnimation(a);
-  // one material in the end (dedup); its light grey arms glow in the player colour
-  await doc.transform(dedup());
-  const mats = doc.getRoot().listMaterials();
-  const mat = mats[0];
-  for (const m of mats.slice(1)) for (const p of doc.getRoot().listMeshes().flatMap((x) => x.listPrimitives())) if (p.getMaterial() === m) p.setMaterial(mat);
-  await maskFromBase(doc, mat, (r, g, b) => Math.min(r, g, b) > 170 && Math.max(r, g, b) - Math.min(r, g, b) < 25);
-  const scene = doc.getRoot().listScenes()[0];
-  const box = boundsOf(scene.listChildren());
-  const s = 0.4 / Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
-  const c = box.getCenter(new THREE.Vector3());
-  const root = wrap(doc, 'Drone', new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)));
-  root.setExtras({ credit: 'drone' });
-  await finish(doc, 'drone.glb', { size: 512, ratio: 0.2, error: 0.02 });
-  copyLicense(folder, 'animated-drone');
-}
-
-// ── apartments ──
-// Daniel's own apartment buildings (models-src/apartments/, made in Blender at board scale, so
-// nothing is scaled): four whole buildings, one per level (AptStage1–4), and the floors and roof
-// that can be stacked on them (AptFloor1–3, AptRoof). Each part stands on y = 0, centred on x/z,
-// its door facing +Z; extras.height is how tall it is. Needs no asset pack.
+// ── DanVibesTTV's own apartments ──
+// The buildings he made in Blender (models-src/apartments/, at board scale, so nothing is scaled). The
+// game shows the reworked ones (models-src/apartments-new/); the job apartments-blender puts his back: four
+// whole buildings, one per level (AptStage1–4), and the floors and roof that can be stacked on them
+// (AptFloor1–3, AptRoof). Each part stands on y = 0, centred on x/z,
+// its door facing +Z; extras.height is how tall it is.
 const APT_SRC = path.resolve(here, '../../models-src/apartments');
 const APT_PARTS = {
   AptStage1: 'megacity-apt1', AptStage2: 'megacity-apt2', AptStage3: 'megacity-apt3', AptStage4: 'megacity-apt_module_4',
   AptFloor1: 'megacity-apt_module_1', AptFloor2: 'megacity-apt_module_2', AptFloor3: 'megacity-apt_module_3', AptRoof: 'megacity-apt_module_roof',
 };
-async function buildApartments() {
+async function buildBlenderApartments() {
   const doc = new Document();
   doc.createBuffer();
   const target = doc.createScene('apartments');
@@ -353,246 +175,28 @@ async function buildApartments() {
   if (!byName.has('PLAYER_GLOW')) throw new Error('apartments: no PLAYER_GLOW material');
   const dropped = ['KHR_materials_transmission', 'KHR_materials_ior', 'KHR_materials_specular', 'KHR_materials_emissive_strength', 'KHR_materials_volume'];
   for (const e of doc.getRoot().listExtensionsUsed()) if (dropped.includes(e.extensionName)) e.dispose();
-  await finish(doc, 'apartments.glb', { ratio: 1, joinMeshes: true });
+  await finish(doc, 'apartments.glb', { joinMeshes: true });
 }
 
-// The original models (models-src/plaza/ → city-plaza.glb: landmarks and tower kit;
-// models-src/commercial/ → commercial.glb: commercial buildings; models-src/monorail/ → monorail.glb;
-// models-src/street/ → a file each). One file per model, already at
-// board scale and checked against tools/models/model-spec.mjs. The geometry is taken as it is, only
-// put together in one file with one copy of each material. Needs no asset pack.
-async function buildSources(folder, out, only = null) {
-  const doc = new Document();
-  doc.createBuffer();
-  const target = doc.createScene(folder);
-  doc.getRoot().setDefaultScene(target);
-  for (const { name, file } of sourceFiles(folder)) {
-    if (only && name !== only) continue;
-    const src = await io.read(file);
-    const problems = checkModel(name, src);
-    if (problems.length) throw new Error(`${name}: ${problems.join('; ')}`);
-    const scenes = new Set(doc.getRoot().listScenes());
-    mergeDocuments(doc, src);
-    for (const sc of doc.getRoot().listScenes()) {
-      if (scenes.has(sc)) continue;
-      for (const n of sc.listChildren()) { sc.removeChild(n); target.addChild(n); }
-      sc.dispose();
-    }
-  }
-  const [buffer, ...others] = doc.getRoot().listBuffers();
-  for (const a of doc.getRoot().listAccessors()) a.setBuffer(buffer);
-  for (const b of others) b.dispose();
-  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'PLAYER_GLOW') m.setExtras({ playerGlow: true });
-  for (const m of doc.getRoot().listMaterials()) if (m.getName() === 'TRACK_LIGHT') m.setExtras({ trackLight: true });
-  // the game stretches the beam from its length to the board's sides (1.255 × 6 per side)
-  for (const n of target.listChildren()) if (n.getName() === 'TrackBeam') n.setExtras({ ...n.getExtras(), length: 1.255 });
-  await finish(doc, out, { ratio: 1 }); // (its dedup step leaves one copy of each material)
-}
-// Street models: a file each.
-const STREET_OUT = { StreetLight: 'prop-streetlight.glb', PathLight: 'prop-pathlight.glb', Truck: 'cargo-truck.glb', Walker: 'veh-walker.glb' };
-async function buildStreet() {
-  for (const { name } of sourceFiles('street')) await buildSources('street', STREET_OUT[name], name);
-}
-
-// Scales a group, centres it on x/z and stands it on y = 0; extras.size = its size.
-function placePart(node, scale) {
-  const box = boundsOf([node]);
-  const c = box.getCenter(new THREE.Vector3());
-  const m = new THREE.Matrix4().makeScale(scale, scale, scale).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)).toArray();
-  node.traverse((n) => { if (n.getMesh()) transformMesh(n.getMesh(), m); });
-  const b = boundsOf([node]);
-  node.setExtras({ ...node.getExtras(), size: b.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) });
-}
-
-// ── Street traffic ──
-// Hover cars for the plaza streets (src/local/city-life.js drives them). Static, each facing +Z,
-// centred, standing on y = 0, `length` board units long. At the board's zoom a car is a few
-// pixels, so each is baked into a 68-triangle hull with a small texture (low-poly-car.mjs).
-const VEHICLES = {
-  CarBubble: { folder: 'air_bubble_hover_vehicle', drop: /^Plane\.004|^Empty/, turn: 180, length: 0.13 },
-  CarHover: { folder: 'free_cyberpunk_hovercar', drop: /^Plane\.(00[5789]|01\d)_0$/, turn: 0, length: 0.14, specGloss: true },
-  CarCountach: { folder: 'sci-fi_hover_lamborghini_countach_animated', drop: /^$/, turn: 0, length: 0.13 },
-  CarViper: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper$/, turn: 0, length: 0.13 },
-  CarViper2: { folder: 'upgraded_sci_-_fi_viper', keep: /^Viper 2$/, turn: 0, length: 0.13 },
+// job → the files it writes: [folder in models-src, file, which models]
+const JOBS = {
+  characters: [['characters', 'pawn-bot.glb', /^Pawn$/], ['characters', 'drone.glb', /^Drone$/]],
+  apartments: [['apartments-new', 'apartments.glb']],
+  plaza: [['plaza', 'city-plaza.glb']],
+  megastructure: [['megastructure', 'city-megastructure.glb']],
+  streets: [['streets', 'city-streets.glb']],
+  commercial: [['commercial', 'commercial.glb']],
+  monorail: [['monorail', 'monorail.glb']],
+  street: [['street', 'prop-streetlight.glb', /^StreetLight$/], ['street', 'prop-pathlight.glb', /^PathLight$/],
+    ['street', 'cargo-truck.glb', /^Truck$/], ['street', 'veh-walker.glb', /^Walker$/]],
+  cars: [['life', 'veh-cars.glb', /^Car\d$/]],
+  signs: [['life', 'prop-billboards.glb', /^(Billboard|Poster)\d$/], ['life', 'prop-trafficlight.glb', /^TrafficLight$/]],
+  sets: [['life', 'set-turret.glb', /^Turret$/], ['life', 'set-lift.glb', /^Lift$/], ['life', 'set-holobot.glb', /^HoloBot$/]],
 };
-async function buildVehicle(kind) {
-  const v = VEHICLES[kind];
-  const doc = await io.read(path.join(SRC, v.folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  if (v.specGloss) await doc.transform(metalRough());
-  const scene = doc.getRoot().listScenes()[0];
-  // Hierarchy kept (several of these break when baked): drop the unwanted meshes, then one root
-  // node turns, scales and centres the whole model.
-  const named = (re) => (n) => [n, ...ancestors(n)].some((a) => re.test(a.getName()));
-  const test = v.keep ? named(v.keep) : (n) => !(v.drop && named(v.drop)(n));
-  for (const n of walk(scene).filter((x) => x.getMesh() && !test(x))) n.setMesh(null);
-  const box = boundsOf(scene.listChildren());
-  const turned = box.clone().applyMatrix4(rotY(v.turn));
-  const s = v.length / (turned.max.z - turned.min.z);
-  const c = box.getCenter(new THREE.Vector3());
-  const m = new THREE.Matrix4().makeScale(s, s, s).multiply(rotY(v.turn)).multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z));
-  wrap(doc, kind, m).setExtras({ kind, credit: v.folder });
-  for (const mat of doc.getRoot().listMaterials()) mat.setExtension('KHR_materials_emissive_strength', null);
-  await writeLowCar(doc, kind, { credit: v.folder });
-  copyLicense(v.folder, v.folder);
-}
-const buildVehicles = async () => { for (const k of Object.keys(VEHICLES)) await buildVehicle(k); };
-async function writeLowCar(doc, kind, extras) {
-  const low = await lowPolyCar(doc, { name: kind, length: VEHICLES[kind].length, extras });
-  const bytes = await io.writeBinary(low);
-  fs.writeFileSync(path.join(OUT, `veh-${kind.toLowerCase()}.glb`), bytes);
-  console.log(`veh-${kind.toLowerCase()}.glb: ${(bytes.length / 1024).toFixed(1)} KB (low-poly)`);
-}
-// The cars as built before they were low-poly (already in assets/models): baked from those files.
-async function buildLowCars() {
-  for (const kind of Object.keys(VEHICLES)) {
-    const doc = await io.read(path.join(OUT, `veh-${kind.toLowerCase()}.glb`));
-    const root = doc.getRoot().listScenes()[0].listChildren()[0];
-    if (root?.getExtras().lowPoly) { console.log(`veh-${kind.toLowerCase()}.glb: already low-poly`); continue; }
-    await writeLowCar(doc, kind, { credit: root?.getExtras().credit ?? VEHICLES[kind].folder });
-  }
-}
 
-// ── rigged models: set pieces ──
-// Kept rigged with their own clips (renamed); the game scales them by their posed bounds
-// (src/local/models.js), so they are left at source scale here. (No people: too small to see at
-// the board's zoom.)
-const RIGGED = {
-  Turret: { folder: 'sci-fi_turret_animated', out: 'set-turret.glb', clips: {}, ratio: 0.6 }, // its clip takes it apart: kept still
-  Lift: { folder: 'rigged_sci-fi_lift_-_mobile_platform_-_elevator', out: 'set-lift.glb', clips: { Demo: 'idle' }, ratio: 0.1, heavy: 3000, dropMat: /mannequin/ },
-  HoloBot: { folder: 'robot-playground', file: 'source/robot-playground.glb', out: 'set-holobot.glb', clips: { 'Take 001': 'idle' }, ratio: 0.5 },
-};
-async function buildRigged(kind) {
-  const r = RIGGED[kind];
-  const doc = await io.read(path.join(SRC, r.folder, r.file ?? 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) {
-    const name = r.clips[a.getName()];
-    if (name) a.setName(name); else dropAnimation(a);
-  }
-  if (r.drop) for (const n of walk(doc.getRoot().listScenes()[0])) if (r.drop.test(n.getName()) && n.getMesh() && !n.getSkin()) n.setMesh(null);
-  if (r.dropMat) for (const n of walk(doc.getRoot().listScenes()[0])) if (n.getMesh()?.listPrimitives().some((p) => r.dropMat.test(p.getMaterial()?.getName() ?? ''))) { n.setMesh(null); n.setSkin(null); }
-  const scene = doc.getRoot().listScenes()[0];
-  // One root over the whole rig.
-  const root = wrap(doc, kind, new THREE.Matrix4());
-  root.setExtras({ kind, credit: r.folder });
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  void scene;
-  await finish(doc, r.out, { size: 256, ratio: r.ratio ?? 0.25, error: 0.01, heavy: r.heavy, skinned: true });
-  copyLicense(r.folder, r.folder);
+const wanted = process.argv[2]?.split(',') ?? Object.keys(JOBS);
+for (const job of wanted) {
+  if (job === 'apartments-blender') await buildBlenderApartments();
+  else if (JOBS[job]) for (const args of JOBS[job]) await buildSources(...args);
+  else { console.error(`No job "${job}". Jobs: ${Object.keys(JOBS).join(', ')}, apartments-blender`); process.exitCode = 1; }
 }
-const buildSets = async () => { for (const k of Object.keys(RIGGED)) await buildRigged(k); };
-
-// ── street furniture: traffic lights ──
-// Static, centred, standing on y = 0, scaled so `fit` = [axis, board units]; facing +Z.
-const PROPS = {
-  TrafficLight: { folder: 'kawaii_traffic_light', out: 'prop-trafficlight.glb', fit: ['x', 0.13], drop: /^Wires$/, ratio: 0.1, heavy: 1500 },
-};
-async function buildProp(kind) {
-  const p = PROPS[kind];
-  const doc = await io.read(path.join(SRC, p.folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  const scene = doc.getRoot().listScenes()[0];
-  if (p.drop) {
-    const named = (n) => [n, ...ancestors(n)].some((a) => p.drop.test(a.getName()));
-    for (const n of walk(scene).filter((x) => x.getMesh() && named(x))) n.setMesh(null);
-  }
-  bakeTransforms(doc);
-  const g = regroup(doc, { [kind]: () => true });
-  const box = boundsOf([g[kind]]);
-  const [axis, size] = p.fit;
-  placePart(g[kind], size / box.getSize(new THREE.Vector3())[axis]);
-  g[kind].setExtras({ ...g[kind].getExtras(), kind, credit: p.folder });
-  for (const m of doc.getRoot().listMaterials()) m.setExtension('KHR_materials_emissive_strength', null);
-  await finish(doc, p.out, { size: 512, ratio: p.ratio, error: 0.01, heavy: p.heavy ?? Infinity, joinMeshes: true });
-  copyLicense(p.folder, p.folder);
-}
-const buildProps = async () => { for (const k of Object.keys(PROPS)) await buildProp(k); };
-
-// ── Billboards (Talionis): three big boards on stands, three small posters ──
-// The shipped ads are not used: each board's display faces become their own primitive with a
-// plain material named SCREEN and texture coordinates 0…1 across the display (the game shows
-// the streamer's emotes there, with a glitch shader: src/local/billboard-screen.js). The frames
-// lose their texture (it holds the ads) and become plain dark metal.
-async function buildBillboards() {
-  const folder = 'talionis_-_billboards';
-  const doc = await io.read(path.join(SRC, folder, 'scene.gltf'));
-  for (const a of doc.getRoot().listAnimations()) dropAnimation(a);
-  bakeTransforms(doc);
-  const scene = doc.getRoot().listScenes()[0];
-  const nodes = walk(scene).filter((n) => n.getMesh());
-  const boxes = nodes.map((n) => boundsOf([n]));
-  const big = nodes.filter((n, i) => boxes[i].getSize(new THREE.Vector3()).y > 0.3).sort((a, b) => boundsOf([a]).min.x - boundsOf([b]).min.x);
-  const small = nodes.filter((n) => !big.includes(n)).sort((a, b) => boundsOf([a]).min.x - boundsOf([b]).min.x);
-  const names = new Map([...big.map((n, i) => [n, `Billboard${i + 1}`]), ...small.map((n, i) => [n, `Poster${i + 1}`])]);
-  const frame = doc.getRoot().listMaterials().find((m) => m.getName() === 'Poster');
-  frame.setBaseColorTexture(null).setEmissiveTexture(null).setNormalTexture(null).setMetallicRoughnessTexture(null)
-    .setBaseColorFactor([0.16, 0.17, 0.2, 1]).setEmissiveFactor([0, 0, 0]).setMetallicFactor(0.7).setRoughnessFactor(0.45);
-  const screen = doc.createMaterial('SCREEN').setBaseColorFactor([0, 0, 0, 1]).setEmissiveFactor([1, 1, 1]).setMetallicFactor(0).setRoughnessFactor(0.6);
-  const buffer = doc.getRoot().listBuffers()[0];
-  for (const n of nodes) {
-    const mesh = n.getMesh();
-    const prim = mesh.listPrimitives()[0];
-    const pos = prim.getAttribute('POSITION').getArray();
-    const idx = Array.from(prim.getIndices()?.getArray() ?? pos.map((_, i) => i).filter((i) => i < pos.length / 3));
-    // display faces: flat triangles facing ±Z; per side the plane (z) with the most area
-    const groups = new Map();
-    const v = (k) => new THREE.Vector3(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
-    for (let t = 0; t < idx.length; t += 3) {
-      const a = v(idx[t]), b = v(idx[t + 1]), c = v(idx[t + 2]);
-      const nrm = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a));
-      const area = nrm.length() / 2;
-      nrm.normalize();
-      if (Math.abs(nrm.z) < 0.99) continue;
-      const key = `${nrm.z > 0 ? '+' : '-'}${a.z.toFixed(3)}`;
-      if (Math.abs(a.z - b.z) > 1e-3 || Math.abs(a.z - c.z) > 1e-3) continue;
-      const gr = groups.get(key) ?? { side: Math.sign(nrm.z), area: 0, tris: [] };
-      gr.area += area; gr.tris.push(t);
-      groups.set(key, gr);
-    }
-    const best = (side) => [...groups.values()].filter((gr) => gr.side === side).sort((a, b) => b.area - a.area)[0];
-    const front = best(1), back = best(-1);
-    const sides = [front];
-    if (back && back.area > front.area * 0.5) sides.push(back);
-    const taken = new Set(sides.flatMap((s) => s.tris));
-    const out = [], uv = [], nr = [];
-    for (const s of sides) {
-      const b = new THREE.Box3();
-      for (const t of s.tris) for (let k = 0; k < 3; k++) b.expandByPoint(v(idx[t + k]));
-      for (const t of s.tris) {
-        const order = s.side > 0 ? [0, 1, 2] : [0, 1, 2];
-        for (const k of order) {
-          const p = v(idx[t + k]);
-          out.push(p.x, p.y, p.z + s.side * 0.0005);
-          const u = (p.x - b.min.x) / (b.max.x - b.min.x);
-          uv.push(s.side > 0 ? u : 1 - u, 1 - (p.y - b.min.y) / (b.max.y - b.min.y));
-          nr.push(0, 0, s.side);
-        }
-      }
-    }
-    const rest = [];
-    for (let t = 0; t < idx.length; t += 3) if (!taken.has(t)) rest.push(idx[t], idx[t + 1], idx[t + 2]);
-    prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(rest)).setBuffer(buffer));
-    const sp = doc.createPrimitive().setMaterial(screen)
-      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(out)).setBuffer(buffer))
-      .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(nr)).setBuffer(buffer))
-      .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(uv)).setBuffer(buffer));
-    mesh.addPrimitive(sp);
-    console.log(names.get(n), 'screen sides', sides.map((s) => `${s.side > 0 ? '+' : '-'}z ${s.area.toFixed(3)} (${s.tris.length})`).join(', '));
-  }
-  const g = regroup(doc, Object.fromEntries([...names.values()].map((k) => [k, (n) => names.get(n) === k])));
-  // one scale for all: the big boards stand ≈ 0.15 (4 m) tall
-  for (const [kind, node] of Object.entries(g)) { placePart(node, 0.38); node.setExtras({ ...node.getExtras(), kind, credit: folder }); }
-  await finish(doc, 'prop-billboards.glb', { size: 64, ratio: 1, keepAttributes: true }); // the screens' uv (no texture yet)
-  copyLicense(folder, 'talionis-billboards');
-}
-
-const only = process.argv[3]?.split(',');
-const jobs = { pawn: buildPawn, drone: buildDrone, apartments: buildApartments, vehicles: buildVehicles, sets: buildSets,
-  props: buildProps, billboards: buildBillboards, 'lowcars': buildLowCars,
-  plaza: () => buildSources('plaza', 'city-plaza.glb'), commercial: () => buildSources('commercial', 'commercial.glb'),
-  monorail: () => buildSources('monorail', 'monorail.glb'), street: buildStreet,
-  megastructure: () => buildSources('megastructure', 'city-megastructure.glb'), streets: () => buildSources('streets', 'city-streets.glb') };
-for (const k of Object.keys(PROPS)) jobs[`prop:${k}`] = () => buildProp(k);
-for (const k of Object.keys(VEHICLES)) jobs[`veh:${k}`] = () => buildVehicle(k);
-for (const k of Object.keys(RIGGED)) jobs[`rig:${k}`] = () => buildRigged(k);
-for (const [name, job] of Object.entries(jobs)) if (only ? only.includes(name) : !name.includes(':') && name !== 'lowcars') await job();
