@@ -34,7 +34,7 @@ test('the check reports a model that is too big, badly named or missing its glow
 });
 
 test('monorail and street models have rules of their own', async () => {
-  assert.deepEqual(FOLDERS, ['plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets']);
+  assert.deepEqual(FOLDERS, ['plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets', 'characters', 'life', 'apartments-new']);
   for (const n of ['Train', 'TrackBeam', 'TrackCurve', 'TrackPillar']) assert.equal(specFor(n).folder, 'monorail');
   for (const n of ['StreetLight', 'PathLight', 'Truck', 'Walker']) assert.equal(specFor(n).folder, 'street');
   for (const folder of ['monorail', 'street']) for (const { name, file } of sourceFiles(folder)) {
@@ -60,6 +60,34 @@ function boxModel(name, [x0, x1, y0, y1, z0, z1], material = 'Road') {
   doc.createScene().addChild(doc.createNode(name).setExtras({ kind: name }).setMesh(doc.createMesh().addPrimitive(prim)));
   return doc;
 }
+
+test('models that move: one skeleton, the right clips, clips that loop', () => {
+  const drone = ({ end = 0, clip = 'hover', skinned = true } = {}) => {
+    const doc = boxModel('Drone', [-0.2, 0.2, 0, 0.1, -0.15, 0.15], 'PLAYER_GLOW');
+    const root = doc.getRoot(), buffer = root.listBuffers()[0], [node] = root.listScenes()[0].listChildren();
+    const acc = (type, array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+    if (skinned) {
+      const joint = doc.createNode('Rotor').setTranslation([0, 0.1, 0]);
+      const [prim] = node.getMesh().listPrimitives();
+      prim.setAttribute('JOINTS_0', acc('VEC4', new Uint8Array(32))).setAttribute('WEIGHTS_0', acc('VEC4', Float32Array.from({ length: 32 }, (_, i) => +(i % 4 === 0))));
+      node.addChild(joint).setSkin(doc.createSkin().addJoint(joint));
+      const sampler = doc.createAnimationSampler().setInput(acc('SCALAR', new Float32Array([0, 1]))).setOutput(acc('VEC3', new Float32Array([0, 0.1, 0, 0, 0.1 + end, 0])));
+      doc.createAnimation(clip).addSampler(sampler).addChannel(doc.createAnimationChannel().setTargetNode(joint).setTargetPath('translation').setSampler(sampler));
+    }
+    return checkModel('Drone', doc).join('; ');
+  };
+  assert.equal(drone(), '');
+  assert.match(drone({ end: 0.05 }), /doesn't end as it starts/);
+  assert.match(drone({ clip: 'fly' }), /needs the clips hover, has fly/);
+  assert.match(drone({ skinned: false }), /needs one skeleton/);
+});
+
+test('billboards need a display the game can draw on; apartments keep their height', () => {
+  assert.match(checkModel('Poster1', boxModel('Poster1', [-0.03, 0.03, 0, 0.07, -0.004, 0.004])).join('; '), /no SCREEN material/);
+  assert.match(checkModel('Poster1', boxModel('Poster1', [-0.03, 0.03, 0, 0.07, -0.004, 0.004], 'SCREEN')).join('; '), /SCREEN needs a flat rectangle/);
+  assert.equal(checkModel('AptFloor1', boxModel('AptFloor1', [-0.2, 0.2, 0, 0.088, -0.2, 0.2], 'PLAYER_GLOW')).join('; '), '');
+  assert.match(checkModel('AptFloor1', boxModel('AptFloor1', [-0.2, 0.2, 0, 0.07, -0.2, 0.2], 'PLAYER_GLOW')).join('; '), /tall, at least/);
+});
 
 test('megastructure and streets: in their ground, clear of dice and coin, hiding nothing', () => {
   const problems = (name, box, material) => checkModel(name, boxModel(name, box, material)).join('; ');

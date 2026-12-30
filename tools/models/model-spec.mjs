@@ -1,5 +1,5 @@
-// What the original models (models-src/: plaza, commercial, monorail, street, megastructure, streets) must meet to work in
-// the game: names, sizes, budgets, materials. The build (build-models.mjs) refuses a model that
+// What the original models (models-src/: plaza, commercial, monorail, street, megastructure, streets,
+// characters, life, apartments-new) must meet to work in the game: names, sizes, budgets, materials. The build (build-models.mjs) refuses a model that
 // doesn't, and it can be run on its own:
 //
 //   npm run models:check
@@ -45,6 +45,31 @@ const STREET = {
   Truck: { size: [0.25, 0.271, 0.62], tris: 800, glow: 'PLAYER_GLOW' },
   Walker: { size: [0.61, 0.32, 0.24], tris: 600, materials: 4 },
 };
+// What moves: one skeleton per model (skin) and looping clips, all under the top node.
+const CHARACTERS = {
+  Pawn: { size: [0.9, 1.3, 0.5], tall: 1.25, tris: 2000, materials: 4, glow: 'PLAYER_GLOW', clips: ['idle', 'walk'], joints: 24 },
+  Drone: { size: [0.4, 0.14, 0.34], tris: 700, materials: 3, glow: 'PLAYER_GLOW', clips: ['hover'], joints: 8 },
+};
+// Street life: the hover cars, the set pieces, traffic lights, billboards and posters.
+const CAR = { size: [0.08, 0.055, 0.14], tris: 120, materials: 2 };
+const BILLBOARD = { size: [0.161, 0.171, 0.03], tris: 60, materials: 3, screen: true };
+const POSTER = { size: [0.074, 0.073, 0.008], tris: 24, materials: 2, screen: true };
+const LIFE = {
+  ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`Car${n}`, CAR])),
+  ...Object.fromEntries([1, 2, 3].flatMap((n) => [[`Billboard${n}`, BILLBOARD], [`Poster${n}`, POSTER]])),
+  Turret: { size: [0.32, 0.3, 0.32], tris: 500, materials: 4, clips: ['idle'], joints: 6 },
+  Lift: { size: [0.36, 0.34, 0.36], tris: 600, materials: 4, clips: ['idle'], joints: 6 },
+  HoloBot: { size: [0.36, 0.24, 0.36], tris: 700, materials: 4, clips: ['idle'], joints: 16 },
+  // the foot of its pole is at 0, 0; the arm reaches towards +X, the signals face +Z
+  TrafficLight: { box: [[-0.01, 0, -0.016], [0.125, 0.135, 0.016]], tris: 80, materials: 3 },
+};
+// Reworked apartments: as tall as DanVibesTTV's originals (models-src/apartments), because they are stacked.
+const APARTMENTS = {
+  AptStage1: { size: [0.43, 0.267, 0.482], tris: 1000 }, AptStage2: { size: [0.458, 0.534, 0.482], tris: 1500 },
+  AptStage3: { size: [0.486, 0.8, 0.512], tris: 2000 }, AptStage4: { size: [0.492, 1.096, 0.512], tris: 2500 },
+  AptFloor1: { size: [0.458, 0.088, 0.43], tris: 250 }, AptFloor2: { size: [0.458, 0.088, 0.43], tris: 250 },
+  AptFloor3: { size: [0.43, 0.088, 0.43], tris: 250 }, AptRoof: { size: [0.49, 0.118, 0.49], tris: 250 },
+};
 // The megastructure (Mega_0, the core, and Mega_1 … Mega_8, added one by one) and the streets are laid
 // out in board coordinates: X to the right, Z towards the camera, Y = 0 on the board's top face.
 // Ground for streets and lots: inside the row of commercial buildings, above the round counter.
@@ -75,6 +100,9 @@ export function specFor(name) {
       folder: 'streets', extras: { kind: name } };
   }
   if (STREET[name]) return { ...STREET[name], folder: 'street', extras: { kind: name } };
+  if (CHARACTERS[name]) return { ...CHARACTERS[name], folder: 'characters', extras: { kind: name } };
+  if (LIFE[name]) return { ...LIFE[name], folder: 'life', extras: { kind: name } };
+  if (APARTMENTS[name]) return { glow: 'PLAYER_GLOW', ...APARTMENTS[name], tall: APARTMENTS[name].size[1], folder: 'apartments-new', extras: { kind: name } };
   if (LANDMARKS[name]) return { glow: 'PLAYER_GLOW', ...LANDMARKS[name], folder: 'plaza', extras: { kind: name } };
   const role = name.match(/^Kit_([a-z]+)_\d+$/)?.[1];
   if (KIT_TRIS[role]) return { tris: KIT_TRIS[role], folder: 'plaza', kit: true, extras: { role, cell: 0.24 } };
@@ -83,7 +111,7 @@ export function specFor(name) {
   return null;
 }
 
-export const FOLDERS = ['plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets'];
+export const FOLDERS = ['plaza', 'commercial', 'monorail', 'street', 'megastructure', 'streets', 'characters', 'life', 'apartments-new'];
 export const sourceFiles = (folder) => (fs.existsSync(path.join(ROOT, folder)) ? fs.readdirSync(path.join(ROOT, folder)) : []).filter((f) => f.endsWith('.glb')).sort()
   .map((f) => ({ name: path.basename(f, '.glb'), file: path.join(ROOT, folder, f) }));
 
@@ -98,16 +126,19 @@ export function checkModel(name, doc) {
   const [node] = nodes;
   for (const [k, v] of Object.entries(spec.extras)) if (node.getExtras()[k] !== v) out.push(`extras.${k} must be ${v}`);
   if (root.listTextures().length) out.push('has textures');
-  if (root.listAnimations().length) out.push('has animations');
+  if (spec.clips) out.push(...motionProblems(node, root, spec));
+  else if (root.listAnimations().length || root.listSkins().length) out.push('has animations or a skeleton');
   if (root.listExtensionsUsed().length) out.push(`uses extensions: ${root.listExtensionsUsed().map((e) => e.extensionName).join(', ')}`);
   const perMaterial = new Map();
   let total = 0;
+  const joints = new Set(root.listSkins().flatMap((s) => s.listJoints()));
   node.traverse((n) => {
-    if (n.getMatrix().some((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) > 1e-6)) out.push(`transform not applied on ${n.getName()}`);
+    if (!joints.has(n) && n.getMatrix().some((v, i) => Math.abs(v - (i % 5 ? 0 : 1)) > 1e-6)) out.push(`transform not applied on ${n.getName()}`);
     for (const p of n.getMesh()?.listPrimitives() ?? []) {
       if (!p.getIndices() || !p.getAttribute('NORMAL')) { out.push('every mesh needs indices and normals'); continue; }
       const t = p.getIndices().getCount() / 3;
       const m = p.getMaterial()?.getName() ?? '(none)';
+      if (m === 'SCREEN' && !screenFits(p)) out.push('SCREEN needs a flat rectangle facing +Z with texture coordinates 0…1, 0,0 at its top left');
       perMaterial.set(m, (perMaterial.get(m) ?? 0) + t);
       total += t;
     }
@@ -121,6 +152,8 @@ export function checkModel(name, doc) {
   if (glow && glow.getEmissiveFactor().some((v) => v !== 1)) out.push('PLAYER_GLOW needs white emission');
   const { min, max } = getBounds(node);
   const eps = 0.002;
+  if (spec.screen && !perMaterial.has('SCREEN')) out.push('no SCREEN material');
+  if (spec.tall && max[1] < spec.tall - eps) out.push(`${max[1].toFixed(3)} tall, at least ${spec.tall}`);
   if (spec.size) {
     max.forEach((v, i) => { if (v - min[i] > spec.size[i] + eps) out.push(`${(v - min[i]).toFixed(3)} along ${'xyz'[i]}, at most ${spec.size[i]}`); });
     if (Math.abs(min[1]) > eps) out.push('must stand on y = 0');
@@ -136,6 +169,49 @@ export function checkModel(name, doc) {
   }
   if (spec.sight || spec.clear) out.push(...groundProblems(node, spec));
   return out;
+}
+
+// A display (billboard-screen.js draws the picture): flat, facing +Z, texture coordinates across it.
+function screenFits(prim) {
+  const pos = prim.getAttribute('POSITION'), uv = prim.getAttribute('TEXCOORD_0'), nor = prim.getAttribute('NORMAL');
+  if (!uv) return false;
+  const lo = pos.getMin([]), hi = pos.getMax([]);
+  if (hi[2] - lo[2] > 1e-4) return false;
+  for (let i = 0; i < pos.getCount(); i++) {
+    const [x, y] = pos.getElement(i, []), [u, v] = uv.getElement(i, []);
+    if (nor.getElement(i, [])[2] < 0.99 || Math.abs(u - (x - lo[0]) / (hi[0] - lo[0])) > 0.01 || Math.abs(v - (hi[1] - y) / (hi[1] - lo[1])) > 0.01) return false;
+  }
+  return true;
+}
+
+// Models that move: one skeleton under the top node, every mesh on it, and exactly the clips the game plays,
+// each ending as it starts (they loop).
+function motionProblems(node, root, spec) {
+  const out = new Set();
+  const under = new Set();
+  node.traverse((n) => under.add(n));
+  const skins = root.listSkins();
+  if (skins.length !== 1) out.add(`needs one skeleton (skin), has ${skins.length}`);
+  const joints = new Set(skins.flatMap((s) => s.listJoints()));
+  if (joints.size > spec.joints) out.add(`${joints.size} joints, at most ${spec.joints}`);
+  for (const j of joints) if (!under.has(j)) out.add('the joints must be under the top node');
+  for (const n of under) {
+    if (!n.getMesh()) continue;
+    if (!n.getSkin()) out.add(`${n.getName()} is not on the skeleton`);
+    for (const p of n.getMesh().listPrimitives()) if (!p.getAttribute('JOINTS_0') || !p.getAttribute('WEIGHTS_0')) out.add('every mesh needs JOINTS_0 and WEIGHTS_0');
+  }
+  const names = root.listAnimations().map((a) => a.getName());
+  if ([...names].sort().join() !== [...spec.clips].sort().join()) out.add(`needs the clips ${spec.clips.join(' and ')}, has ${names.join(', ') || 'none'}`);
+  for (const a of root.listAnimations()) for (const c of a.listChannels()) {
+    if (!joints.has(c.getTargetNode())) out.add(`${a.getName()} moves something that is not a joint`);
+    const s = c.getSampler(), v = s.getOutput(), last = v.getCount() - 1;
+    if (s.getInterpolation() === 'CUBICSPLINE') { out.add(`${a.getName()}: use LINEAR or STEP`); continue; }
+    const from = v.getElement(0, []), to = v.getElement(last, []);
+    // a turn is the same with all four signs changed
+    const apart = (k) => Math.max(...from.map((x, i) => Math.abs(x - k * to[i])));
+    if (Math.min(apart(1), c.getTargetPath() === 'rotation' ? apart(-1) : Infinity) > 1e-3) out.add(`${a.getName()} doesn't end as it starts`);
+  }
+  return [...out];
 }
 
 // Models in board coordinates: what they would hide, and what lies where the dice and the coin land.
