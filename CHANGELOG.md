@@ -18,8 +18,12 @@ gets the version's section from here.
 - **New commercial buildings, trucks and monorail:** each trade has its own building, with a
   different look once upgraded. The trucks, the trains and their track, the streetlights and the
   parked walker are remade to match.
-- **Much lighter on older PCs:** a late game now draws about two thirds fewer triangles and a third
-  fewer objects, and the 3D models take 11 MB instead of 32.
+- **New player robots, drones and apartments:** your figure on the board is a new robot with clear
+  patches in your colour on its head, shoulders and back. The drones, the apartment towers, the street
+  cars, the traffic lights, the billboards and the plaza's turret, cargo lift and hologram robot are new as
+  well. Every 3D model in the game is now made for it.
+- **Much lighter on older PCs:** the 3D models take 2 MB instead of 32, and the board is drawn with a
+  fraction of the triangles.
 - **Android version:** the game now also comes as an app for Android phones and tablets. It has
   the city in the middle of the board without its street life (cars, streetlights, billboards), and
   shows a square's stat card when you tap it. On a slower phone, **Settings → Graphics → City**

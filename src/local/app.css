@@ -174,9 +174,6 @@ button.primary:hover { filter: brightness(1.12); }
 .cr-body p { margin: 4px 0; line-height: 1.45; }
 .cr-body a { color: var(--neon-a); }
 .cr-lead { color: var(--dim); }
-.cr-item { background: #201a2d; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-top: 10px; }
-.cr-item small { color: var(--neon-b); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
-.cr-changes { color: var(--dim); font-size: 13px; }
 
 /* ── Online (src/net/online-view.js) ── */
 .online-entry .row-actions { margin-top: 0; }
