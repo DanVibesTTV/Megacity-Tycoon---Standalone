@@ -66,6 +66,13 @@ button.primary:hover { filter: brightness(1.12); }
 /* ── game ── */
 #game { position: fixed; inset: 0; }
 #stage { position: absolute; left: 0; top: 0; bottom: 0; right: var(--panel-w); }
+/* The free camera's switch (src/local/free-camera.js), top right on the board; lit while it is on. */
+#stage { touch-action: none; }
+#btn-camera { zoom: var(--ui-scale); position: absolute; z-index: 5; top: 12px; right: 18px; width: 46px; height: 42px; padding: 0; display: grid; place-items: center;
+  background: rgba(35, 28, 49, .88); border: 1px solid #4a3d66; border-radius: 10px; color: var(--dim); }
+#btn-camera svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+#btn-camera:hover { border-color: var(--neon-a); color: var(--text); }
+#btn-camera.on { background: rgba(34, 211, 238, .2); border-color: var(--neon-a); color: var(--neon-a); box-shadow: 0 0 14px rgba(34, 211, 238, .4); }
 /* Display settings may set --ui-scale (e.g. 1.5 on 4K screens): the panel and menus grow with it. */
 #panel, .menu-card, #toast { zoom: var(--ui-scale); }
 #panel { position: absolute; top: 0; right: 0; bottom: 0; width: 360px; background: rgba(22, 18, 32, .94); border-left: 1px solid var(--line);
@@ -231,7 +238,7 @@ span.swatch { display: inline-block; }
 .mobile { --panel-w: calc(300px * var(--ui-scale)); --stage-h: min(100vw, 54vh); -webkit-tap-highlight-color: transparent; }
 .mobile body { user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
 .mobile input { user-select: text; -webkit-user-select: text; }
-.mobile #stage { touch-action: none; }
+.mobile #btn-camera { top: 10px; right: 10px; width: 48px; height: 46px; }
 .mobile #tip, .mobile kbd:not(.num) { display: none; }
 .mobile kbd.num { display: inline-block; background: var(--c); border-color: transparent; border-radius: 9px; color: #fff; font-weight: 700; }
 .mobile #menu, .mobile #winner { padding: 10px; }
@@ -283,6 +290,7 @@ span.swatch { display: inline-block; }
 @media (orientation: portrait) {
   .mobile { --panel-w: 0px; }
   .mobile #stage, .mobile #simulate { bottom: auto; right: 0; height: var(--stage-h); }
+  .mobile #btn-camera { top: auto; bottom: 10px; } /* upright: just above the panel, by the thumb */
   .mobile #panel { top: calc(var(--stage-h) / var(--ui-scale)); left: 0; width: auto; border-left: 0; border-top: 1px solid var(--line); }
   .mobile .modes { grid-template-columns: 1fr; }
   .mobile #players { grid-template-columns: repeat(2, minmax(0, 1fr)); }

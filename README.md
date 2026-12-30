@@ -28,6 +28,9 @@ dot to change colour) and press **Start game**. Players take turns at the same s
   Hover any square to see its district, type, price and owner.
 - **Or click a button** in the side panel. Keys `1`–`9` pick the numbered buttons; `Space` or
   `Enter` rolls the dice.
+- **Free camera:** the camera button at the top right of the board switches it on. Hold the left
+  or middle mouse button and drag (or hold `Q` / `E`) to go round the board, and use the mouse wheel to zoom;
+  clicking squares still works. Press the button again and the camera returns to its normal place.
 - **Saving:** the game autosaves every round. **Save** keeps a separate copy; **Menu** returns to
   the main menu and keeps the game, and **Continue** on the main menu picks either one up again.
 - **Match history:** the last 10 finished games are kept on this PC. **Match history** on the main

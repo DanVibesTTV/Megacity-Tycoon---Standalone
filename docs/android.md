@@ -19,6 +19,8 @@ same thing in a browser on a PC.
   buys or sells. The game's own info cards get an ✕ too.
 - **Lying down (landscape)**, a choice with a description shows only its name on the button; a tap opens a
   window with the rest, and only **OK** chooses it (`src/local/choice-text.js`, `openChoice` in `src/local/app.js`).
+- **Free camera** (`src/local/free-camera.js`, also on the PC): the camera button on the board, then swipe to
+  go round it and pinch to zoom. A short tap still opens a square's card.
 - **Layout:** upright the board is on top and the panel below; lying down the panel is on the right.
 - **Settings** start at Medium quality and 30 FPS, and leave out window modes, keys and
   Streamer Mode.
