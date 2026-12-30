@@ -24,7 +24,7 @@ A direct link lets the two PCs see each other's IP address, as in any peer-to-pe
 
 - A player who drops out is played by a bot until they rejoin with the same code (their PC keeps a random player id in `megacity.online.clientId`).
 - New players can't join a game that has started. A kicked player can't come back to that game.
-- Everyone must run the same game version as the host.
+- Everyone's game version must have the same first two numbers as the host's: 0.2.0 and 0.2.3 play together, 0.2.0 and 0.3.0 don't (`src/net/version.js`). The automatic version count raises the middle number whenever a change touches what both sides must agree on.
 - Online games aren't saved. If the host loses the server, the game goes on locally with bots in the joined seats.
 
 ## Code map

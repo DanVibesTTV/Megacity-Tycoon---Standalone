@@ -1258,7 +1258,7 @@ onSettingsChange((st) => {
 window.addEventListener('megacity:sound-preview', () => sfx.play('coin'));
 
 // Online play: the lobby screens live on the menu; the game screen takes over at the start.
-// Players must run the same version as the host (their copy reads the host's game state).
+// Players' versions may differ from the host's only in the last number (src/net/version.js).
 const gameVersion = String(android?.version() ?? (await window.megacityDesktop?.version?.().catch(() => null)) ?? manifest.version);
 const online = createOnlineScreens({
   el: $('#menu'),

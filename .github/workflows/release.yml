@@ -1,7 +1,7 @@
 # Puts the game on a GitHub release so Check for updates finds it.
 #
-# To release: on GitHub, Releases -> Draft a new release -> new tag such as v0.2.0 (v.0.2.0 works
-# too) -> write what changed (players see this text in the game) -> Publish release.
+# To release: on GitHub, Releases -> the draft that next-version.yml keeps ready (number and text
+# filled in) -> edit -> Publish release. A release made by hand with a tag such as v0.2.0 works too.
 # This workflow then builds the Windows installer with that version number and attaches it to the
 # release, with latest.yml and the .blockmap, which is what installed games look for. It takes
 # about 5 minutes; until it finishes, games don't see the new version yet.

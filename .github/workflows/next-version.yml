@@ -1,0 +1,37 @@
+# Counts the version up by itself: after every merge to main, the Releases page has one draft with
+# the next number and what changed. Nothing reaches players until someone presses Publish release
+# on it; release.yml then builds the game. How it counts: README.md, "Version numbers".
+name: Next version
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]            # start counting from the new release
+  pull_request:
+    types: [labeled, unlabeled]   # the "feature" label was added or removed after the merge
+  workflow_dispatch:
+
+permissions:
+  contents: write        # create and update the draft release
+  pull-requests: read    # titles and labels
+
+concurrency:
+  group: next-version
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0   # all commits and tags since the last release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/next-version.mjs --write
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

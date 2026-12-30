@@ -4,7 +4,7 @@ plugins { id 'com.android.application' }
 
 def repo = rootDir.parentFile
 
-// Online games need the same version on every device, so the app carries the PC release's number:
+// Online games need the same first two version numbers on every device, so the app carries the PC release's number:
 // -PgameVersion=0.1.36, or else the newest v* tag, or else package.json.
 def gameVersion = (findProperty('gameVersion') ?: {
     def p = ['git', 'describe', '--tags', '--abbrev=0', '--match', 'v*'].execute(null, repo)

@@ -19,6 +19,7 @@
 // clientId is a random secret the player's PC keeps; reconnecting with it takes the seat back.
 
 import { Emitter } from './transport.js';
+import { canPlayTogether } from './version.js';
 import { Match, SEATS, MODES, MAX_PLAYERS, MIN_PLAYERS, publicState } from '../local/match.js';
 import { PERSONAS, DEFAULT_LEVEL, personaById, levelById, isAutoName } from '../bots/personas.js';
 
@@ -27,8 +28,8 @@ export const NET_PROTOCOL = 1;
 const cleanName = (s, fallback) => String(s ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 20) || fallback;
 
 export class OnlineHost extends Emitter {
-  // transport: a host transport. version: the game version (players must have the same one,
-  // or their copy of the rules could disagree with the host's).
+  // transport: a host transport. version: the game version (players' versions may differ
+  // only in the last number, or their copy of the rules could disagree with the host's).
   constructor({ transport, hostName = 'Host', version = '', modeId = MODES[0].id }) {
     super();
     Object.assign(this, { transport, version });
@@ -287,7 +288,7 @@ export class OnlineHost extends Emitter {
   #hello(peer, m) {
     if (this.peers.has(peer)) return;
     const refuse = (reason) => { this.transport.send(peer, { t: 'refuse', reason }); setTimeout(() => this.transport.kick(peer), 200); };
-    if (m.v !== NET_PROTOCOL || (this.version && m.version !== this.version)) {
+    if (m.v !== NET_PROTOCOL || (this.version && !canPlayTogether(this.version, m.version))) {
       return refuse(`The host plays version ${this.version || '?'} and you have ${m.version || '?'}. Update the game first.`);
     }
     const clientId = String(m.clientId ?? '').slice(0, 64);

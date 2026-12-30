@@ -31,7 +31,7 @@ export function onlinePrefs() {
 function savePrefs(p) { try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* blocked */ } }
 const serverOf = (p) => p.server || DEFAULT_RELAY;
 
-// el: the menu element. version: this game's version (players must match the host's).
+// el: the menu element. version: this game's version (must fit the host's: src/net/version.js).
 // onHostStart(host, match) / onClientStart(client): the game screen takes over.
 // onExit(): back to the main menu. toast(text): a short message.
 export function createOnlineScreens({ el, version, toast, onHostStart, onClientStart, onExit }) {

@@ -256,6 +256,15 @@ test('players with another game version are turned away', async () => {
   await assert.rejects(c.join(code), /version 0\.2\.0.*0\.1\.0/);
 });
 
+test('players whose version differs only in the last number can join', async () => {
+  const net = createMemoryNetwork();
+  const host = new OnlineHost({ transport: net.host(), version: '0.2.0' });
+  const code = await host.open();
+  const c = new OnlineClient({ transport: net.client(), name: 'New', clientId: 'client-id-new-xxxxxx', version: '0.2.3' });
+  await c.join(code);
+  assert.equal(host.seats.length, 2);
+});
+
 test('a full lobby: a joining player takes a bot seat; with no bots left it is refused', async () => {
   const { net, host, code } = await setup({ players: 1 });
   while (host.addBot());

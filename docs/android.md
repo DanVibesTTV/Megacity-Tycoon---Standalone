@@ -42,8 +42,9 @@ cd android
 GitHub builds it too: **Actions → Build Android app**, then Artifacts on the run's page. That run also
 installs the app on an emulator and plays a little (`tools/android/smoke-test.mjs`).
 
-**Version:** online games need the same version on every device, so the APK takes the number of the
-newest `v*` release tag (or `-PgameVersion=0.1.36`). Build a new APK after each PC release.
+**Version:** online games need the same first two version numbers on every device, so the APK takes the
+number of the newest `v*` release tag (or `-PgameVersion=0.2.0`). Build a new APK at least after each
+PC release that raises the middle number (0.2.x to 0.3.0).
 
 **Signing:** Android only installs an update over the game if it has the same signature, so always use
 the same keystore (alias `megacity`). It must never be committed: this repository is public. For
