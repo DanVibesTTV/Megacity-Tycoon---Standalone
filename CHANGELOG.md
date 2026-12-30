@@ -20,6 +20,9 @@ gets the version's section from here.
   the city in the middle of the board without its street life (cars, streetlights, billboards), and
   shows a square's stat card when you tap it. On a slower phone, **Settings → Graphics → City**
   switches the city off, and the **benchmark** shows how well your device runs the game.
+- **Choices fit on a phone lying down:** in landscape, a choice's button shows just its name. Tap it
+  for the full description in the middle of the screen, then **OK** to choose it or **Close** to go
+  back. Text no longer spills out of the buttons, in portrait either.
 - **Commercial buildings:** type control can now build. From **tier 2** of a type, buy that type's
   commercial permit (200) and put one commercial building on one of your squares of that type
   (150): a Cooling Warehouse for Food, an Implant Clinic, a Server Farm or a Freight Depot. At
