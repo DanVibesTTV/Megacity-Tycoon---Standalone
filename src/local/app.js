@@ -40,6 +40,7 @@ import { streamerMatchStarted, streamerMatchEnded, streamerMatchLeft, streamerFo
 import { manifest } from './match.js';
 import { createBotLog } from '../bots/bot-log.js';
 import { isMobile, android } from '../platform.js';
+import { splitChoice } from './choice-text.js';
 import { createSquareCard } from './square-card.js';
 import { rulebook } from '../../games/megacity/rules.js';
 import { PERSONAS, LEVELS, RANDOM_PERSONA, DEFAULT_LEVEL, personaById, resolveBots, isAutoName } from '../bots/personas.js';
@@ -882,7 +883,7 @@ function renderDecision(d, { busy = false } = {}) {
   const box = $('#decision');
   // After the caller has set (or cleared) the picker for this decision.
   if (current?.card) queueMicrotask(() => current?.card?.refresh());
-  if (!current || !d) { box.innerHTML = ''; return; }
+  if (!current || !d) { box.innerHTML = ''; $('#choice').hidden = true; return; }
   const { match } = current;
   const who = match.controllerOf(d);
   const g = match.deciderOf(d);
@@ -894,7 +895,12 @@ function renderDecision(d, { busy = false } = {}) {
     if (o.hidden) return '';
     n++;
     const key = n <= 9 ? `<kbd>${n}</kbd>` : '';
-    return `<button class="opt" data-i="${i}" ${o.disabled || !mine ? 'disabled' : ''}>${key}<span>${esc(match.text(o.label))}</span></button>`;
+    const label = match.text(o.label);
+    // Lying down, a phone's button shows only the name (app.css) and a tap opens the rest, also for
+    // what can't be chosen now. The build menu's entries are short, and most only open the next list.
+    const more = isMobile && mine && d.kind !== 'build' ? splitChoice(label) : null;
+    if (more) return `<button class="opt more ${o.disabled ? 'off' : ''}" data-i="${i}"><span class="full">${esc(label)}</span><span class="name">${esc(more.name)}</span></button>`;
+    return `<button class="opt" data-i="${i}" ${o.disabled || !mine ? 'disabled' : ''}>${key}<span>${esc(label)}</span></button>`;
   }).join('');
   let hint = '';
   if (mine) {
@@ -913,6 +919,7 @@ function renderDecision(d, { busy = false } = {}) {
   // Re-drawing the same decision (e.g. busy while it plays out) keeps the list where it was scrolled.
   const prev = box.querySelector('.opts');
   const keep = prev && box.dataset.prompt === d.prompt ? prev.scrollTop : 0;
+  if (box.dataset.prompt !== d.prompt) $('#choice').hidden = true; // another decision (online, the host moves on)
   box.dataset.prompt = d.prompt;
   box.innerHTML = `
     <div class="who">${p ? `<i></i>${esc(p.name)}${who === 'bot' ? ' <em>bot</em>' : ''}` : '<i></i>The city'}</div>
@@ -943,7 +950,16 @@ function wirePanel() {
   $('#decision').addEventListener('click', (e) => {
     if (e.target.closest('button.skip-sim') && current) { current.watch = false; e.target.closest('button').disabled = true; return; }
     const b = e.target.closest('button.opt');
-    if (b && !b.disabled) pick(Number(b.dataset.i));
+    if (!b || b.disabled) return;
+    if (b.classList.contains('more') && lyingDown.matches) openChoice(Number(b.dataset.i));
+    else pick(Number(b.dataset.i));
+  });
+  $('#choice').addEventListener('click', (e) => {
+    const ok = e.target.closest('button.ok');
+    if (!ok && !e.target.closest('button.x-close') && e.target !== e.currentTarget) return;
+    const i = Number($('#choice').dataset.i);
+    closePopup();
+    if (ok) pick(i);
   });
   $('#btn-settings').onclick = () => openSettings();
   $('#btn-rules').onclick = () => openRules({ modeId: current?.match.modeId });
@@ -988,6 +1004,7 @@ function wirePanel() {
   window.addEventListener('keydown', (e) => {
     if (!current || !picker || rulesOpen() || e.target.closest?.('input, textarea')) return;
     if (e.key === 'Escape') return closePopup();
+    if (!$('#choice').hidden) return; // its buttons take Enter and Space
     const d = picker.decision;
     const visible = d.options.map((o, i) => (o.hidden ? -1 : i)).filter((i) => i !== -1);
     if (/^[1-9]$/.test(e.key)) {
@@ -1128,7 +1145,24 @@ function openPopup(x, y, sq, opts) {
   };
 }
 
-function closePopup() { const p = $('#popup'); if (p) p.hidden = true; }
+function closePopup() { $('#popup').hidden = true; $('#choice').hidden = true; }
+
+// Mobile version, lying down: a choice's full description in the middle of the screen. Only OK chooses it.
+const lyingDown = window.matchMedia('(orientation: landscape)');
+function openChoice(index) {
+  if (!picker || presenting) return;
+  const { match } = current;
+  const d = picker.decision;
+  const { name, detail } = splitChoice(match.text(d.options[index].label));
+  const can = match.canChoose(index, d);
+  const el = $('#choice');
+  el.dataset.i = index;
+  el.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="${esc(name)}">
+    <p class="ask">${esc(match.text(d.prompt))}</p><h3>${esc(name)}</h3><p>${esc(detail)}</p>
+    ${can ? '' : '<p class="no">You can\'t choose this right now.</p>'}
+    <div class="acts"><button class="x-close">Close</button><button class="ok" ${can ? '' : 'disabled'}>OK</button></div></div>`;
+  el.hidden = false;
+}
 
 let toastTimer = null;
 function toast(text) {
@@ -1165,7 +1199,7 @@ window.megacityBack = () => {
   if (rulesOpen()) closeRules();
   else if (settingsOpen()) closeSettings();
   else if (document.querySelector('#credits:not([hidden]), #history:not([hidden])')) esc();
-  else if (!$('#popup').hidden) closePopup();
+  else if (!$('#popup').hidden || !$('#choice').hidden) closePopup();
   else if (current?.card && current.card.sq !== -1) current.card.close();
   else if (current) $('#btn-menu').click();
   else if ($('#menu .online')) $('#menu .online [class*="back"], #menu .online [class*="leave"]')?.click();

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { rulebook } from '../games/megacity/rules.js';
 import { rich } from '../src/local/square-card.js';
+import { splitChoice } from '../src/local/choice-text.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
@@ -27,4 +28,13 @@ test('the rules speak of tapping, not of the mouse', () => {
 
 test('corner cards: rulebook text is escaped and its key words are bold', () => {
   assert.equal(rich('Pay **50** & <go>'), 'Pay <b>50</b> &amp; &lt;go&gt;');
+});
+
+test('lying down, choices split into a name for the button and a description for the window', () => {
+  const split = (l) => { const c = splitChoice(l); return c && [c.name, c.detail]; };
+  assert.deepEqual(split('Sprawl Docks (90, you own 2/4)'), ['Sprawl Docks', '90 cr, you own 2/4']);
+  assert.deepEqual(split('Apartment on Med Bay (+1,045)'), ['Apartment on Med Bay', '+1,045 cr']);
+  assert.deepEqual(split('Swap: swap cash with a player you pick'), ['Swap', 'Swap cash with a player you pick']);
+  assert.deepEqual(split('Ann: 5 properties, fees 1,200 in all'), ['Ann', '5 properties, fees 1,200 in all']);
+  for (const l of ['Roll the dice', 'No thanks', 'Buy for 90', '12: Neon Clinic']) assert.equal(splitChoice(l), null, l);
 });
