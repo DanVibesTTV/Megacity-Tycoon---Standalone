@@ -9,11 +9,13 @@
 //                   load { save }      save {}        quit {}
 //                   choose { move, index }   a person's pick for the decision with that move number
 //                   next { move }            let the bot (or the city) make this move
-//   rules → engine  ready { v, modes, seats, squares, districts, corners, personas, levels }
+//   rules → engine  ready { v, modes, seats, squares, districts, corners, personas, levels, players, defaults }
 //                   turn { move, state, players, decision }     what to decide now
 //                   scenes { move, scenes, log }                what happened, in order; a turn follows
 //                   over { move, state, players, results }      instead of a turn when the match ended
-//                   saved { save }     error { reason, move }
+//                   saved { save, label, mode }     error { reason, move }
+// A bot's persona 'random' picks one when the match starts. A person's decision also has the words
+// and numbers for its buttons: see choices.js.
 //
 // Scenes are the game's own events (roll, move, buy, pay, build, commercial, …) plus one that the
 // rules don't announce, because nothing in the game depends on it:
@@ -22,9 +24,11 @@
 // Fields added for the camera work: build and commercial get `from` (the level before), commercial
 // gets `on` (whether it works at once: then it lights up in the same scene, without a comSwitch).
 
-import { Match, SEATS, MODES, publicState } from '../local/match.js';
+import { Match, SEATS, MODES, MIN_PLAYERS, MAX_PLAYERS, publicState } from '../local/match.js';
 import { SQUARES, DISTRICTS, CORNERS } from '../../games/megacity/logic.js';
-import { PERSONAS, LEVELS } from '../bots/personas.js';
+import { createRng } from '../../core/rng.js';
+import { PERSONAS, LEVELS, RANDOM_PERSONA, DEFAULT_LEVEL, resolveBots } from '../bots/personas.js';
+import { explainDecision } from './choices.js';
 
 export const BRIDGE_PROTOCOL = 1;
 
@@ -63,15 +67,24 @@ export function scenesOf(events, before, after) {
   return [...scenes.filter((e) => e.type !== 'gameOver'), ...scenes.filter((e) => e.type === 'gameOver')];
 }
 
+// Bots whose personality is 'random' get one now; the others stay as they are.
+function settleRandom(players, seed) {
+  if (!Array.isArray(players) || !players.some((p) => p?.bot && p.persona === RANDOM_PERSONA)) return players;
+  const rng = createRng(seed);
+  const settled = resolveBots(players, (n) => rng.int(0, n - 1));
+  return players.map((p, k) => (p.bot && p.persona ? settled[k] : p));
+}
+
 export class RulesBridge {
   constructor() { this.match = null; }
 
   hello() {
     return {
       t: 'ready', v: BRIDGE_PROTOCOL,
-      modes: MODES.map(({ id, name }) => ({ id, name })),
+      modes: MODES.map(({ id, name, description }) => ({ id, name, blurb: description })),
       seats: SEATS.map(({ id, name, color }) => ({ id, name, color })),
       squares: SQUARES, districts: DISTRICTS, corners: CORNERS, personas: PERSONAS, levels: LEVELS,
+      players: { min: MIN_PLAYERS, max: MAX_PLAYERS }, defaults: { persona: RANDOM_PERSONA, level: DEFAULT_LEVEL },
     };
   }
 
@@ -80,12 +93,12 @@ export class RulesBridge {
     try {
       switch (msg?.t) {
         case 'new':
-          this.match = Match.create({ players: msg.players, modeId: msg.modeId, seed: msg.seed, rules: msg.rules });
+          this.match = Match.create({ players: settleRandom(msg.players, msg.seed), modeId: msg.modeId, seed: msg.seed, rules: msg.rules });
           return [this.#turn()];
         case 'load':
           this.match = Match.resume(msg.save);
           return [this.#turn()];
-        case 'save': return [{ t: 'saved', save: this.#need().save() }];
+        case 'save': return [this.#saved()];
         case 'choose': return this.#choose(msg);
         case 'next': return this.#next(msg);
         default: return [this.#error('Unknown message')];
@@ -94,6 +107,8 @@ export class RulesBridge {
   }
 
   #need() { if (!this.match) throw new Error('No match is running'); return this.match; }
+
+  #saved() { const m = this.#need(); return { t: 'saved', save: m.save(), label: m.label(), mode: m.mode.name }; }
 
   #error(reason) { return { t: 'error', reason, move: this.match?.moves ?? null }; }
 
@@ -135,11 +150,13 @@ export class RulesBridge {
     if (!d) return { t: 'over', ...base, results: m.results() };
     const squares = d.options.map(() => []);
     for (const sq of m.clickableSquares(d)) for (const o of m.optionsForSquare(sq, d)) squares[o.index].push(sq);
+    const by = m.controllerOf(d);
+    const { options: words, ...more } = by === 'human' ? explainDecision(m, d) : { options: [] };
     return {
       t: 'turn', ...base,
       decision: {
-        kind: d.kind, seat: m.deciderOf(d) ?? -1, by: m.controllerOf(d), prompt: m.text(d.prompt ?? ''),
-        options: d.options.map((o, i) => ({ label: m.text(o.label ?? ''), squares: squares[i], disabled: !!o.disabled, hidden: !!o.hidden })),
+        kind: d.kind, seat: m.deciderOf(d) ?? -1, by, prompt: m.text(d.prompt ?? ''), ...more,
+        options: d.options.map((o, i) => ({ label: m.text(o.label ?? ''), squares: squares[i], disabled: !!o.disabled, hidden: !!o.hidden, ...words[i] })),
       },
     };
   }
